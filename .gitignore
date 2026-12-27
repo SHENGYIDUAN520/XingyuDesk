@@ -1,0 +1,26 @@
+# Local builds and developer state
+/build/
+/bin/
+/obj/
+/.vs/
+*.user
+*.suo
+*.pdb
+*.tmp
+*.exe
+
+# Never commit local catalogs, profiles or recovery data
+preferences*.json*
+library.json*
+desktop-state.json*
+setup.json*
+errors.log*
+*.bak
+*.lnk
+Thumbs.db
+Desktop.ini
+.env
+.env.*
+*.pfx
+*.key
+*.pem
