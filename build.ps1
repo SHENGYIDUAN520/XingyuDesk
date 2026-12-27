@@ -1,0 +1,32 @@
+#requires -Version 5.1
+param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects)
+$ErrorActionPreference='Stop'
+Push-Location -LiteralPath (Join-Path $PSScriptRoot 'src')
+try {
+$net = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$csc = Join-Path $net 'csc.exe'
+if (!(Test-Path -LiteralPath $csc)) {throw 'Windows x64 .NET Framework 4.8 compiler required.'}
+$ref = @("/r:$net\System.Web.Extensions.dll","/r:$net\System.Drawing.dll","/r:$net\System.Windows.Forms.dll","/r:$net\Microsoft.CSharp.dll","/r:$net\System.Xaml.dll","/r:$net\WPF\WindowsBase.dll","/r:$net\WPF\PresentationCore.dll","/r:$net\WPF\PresentationFramework.dll")
+$src = @('Catalog.cs','Desktop.cs','Recovery.cs','Details.cs','Horizon.cs','Hub.cs','Glass.cs','Displays.cs','Effects.cs','EffectsCenter.cs','Prompt.cs','Icons.cs','Motion.cs','Appearance.cs','Library.cs','ViewportRows.cs','Model.cs','Storage.cs','Refresh.cs','Incremental.cs','Settings.cs','Shelf.cs','UI.cs')
+$opt = @('/nologo','/utf8output','/codepage:65001','/platform:x64','/optimize+','/win32icon:Xingyu.ico','/win32manifest:app.manifest','/resource:Theme.xaml,Theme.xaml','/resource:Xingyu.ico,Xingyu.ico','/resource:Mark.png,Mark.png')
+New-Item -ItemType Directory -Path '..\build' -Force | Out-Null
+& $csc @opt /target:winexe /out:..\build\XingyuDesk.exe /main:Xingyu.Bootstrap @ref @src
+if ($LASTEXITCODE -ne 0){throw 'Compilation failed.'}
+Get-Item -LiteralPath '..\build\XingyuDesk.exe' | Select-Object Name,Length
+if ($Test -or $Preview) {
+    & $csc @opt /target:exe /out:..\build\Preview.exe /main:Xingyu.Preview @ref @src ..\tests\Preview.cs ..\tests\Regression.cs ..\tests\Showcase.cs
+    if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
+    $mode = if ($Preview) { 'render' } else { 'test' }
+    & '..\build\Preview.exe' $mode
+    if ($LASTEXITCODE -ne 0) { throw 'Checks failed.' }
+}
+if ($MeasureEffects) {
+    & $csc @opt /target:exe /out:..\build\FrameBench.exe /main:Xingyu.FrameBench @ref @src ..\tests\FrameBench.cs
+    if ($LASTEXITCODE -ne 0) { throw 'Benchmark compilation failed.' }
+    & '..\build\FrameBench.exe'
+    if ($LASTEXITCODE -ne 0) { throw 'Benchmark failed.' }
+}
+} finally {
+    Pop-Location
+}
+

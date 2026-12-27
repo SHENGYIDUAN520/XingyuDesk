@@ -1,0 +1,282 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Input;
+using System.Windows.Threading;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Media.Animation;
+namespace Xingyu {
+    sealed class Shelf:Window {
+        readonly Hub hub;
+        readonly Border surface;
+        readonly DispatcherTimer check;
+        IntPtr hwnd;
+        bool wasDesktop,wasPlaced;
+        Rect work;
+        System.Drawing.Rectangle monitorArea;
+        double designedWidth,designedHeight;
+        [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr handle,StringBuilder name,int size);
+        [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
+        [DllImport("user32.dll")]static extern int SetWindowLong(IntPtr h,int index,int value);
+        [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+        [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int how);
+        [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(POINT point);
+        [StructLayout(LayoutKind.Sequential)]struct POINT {public int X,Y;}
+        static bool IsDesktop() {
+            IntPtr handle=GetForegroundWindow();if(handle==IntPtr.Zero)return false;
+            var buffer=new StringBuilder(96);GetClassName(handle,buffer,buffer.Capacity);
+            string n=buffer.ToString();return n=="WorkerW"||n=="Progman"||n=="SHELLDLL_DefView";
+        }
+        public Shelf(Hub h) {
+            hub=h;Title="星屿启动栏";ShowInTaskbar=false;ShowActivated=false;
+            WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
+            WindowStartupLocation=WindowStartupLocation.Manual;UseLayoutRounding=true;SnapsToDevicePixels=true;
+            FontFamily=UI.Han;Focusable=false;
+            surface=UI.Box(null,null,24);
+            surface.MouseMove+=Follow;
+            surface.MouseLeave+=delegate{Leave();};
+            Content=surface;
+            MouseRightButtonUp+=delegate(object s,MouseButtonEventArgs e){
+                if(e.Handled)return;
+                var m=DockMenu();m.PlacementTarget=surface;m.Placement=PlacementMode.MousePoint;m.IsOpen=true;e.Handled=true;
+            };
+            SourceInitialized+=delegate{
+                hwnd=new WindowInteropHelper(this).Handle;
+                int style=GetWindowLong(hwnd,-20);
+                SetWindowLong(hwnd,-20,(style|0x80|0x08000000)&~0x40000);
+                HwndSource.FromHwnd(hwnd).AddHook(Hook);
+            };
+            Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;hub.ToggleDock();}};
+            check=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(850)};
+            check.Tick+=delegate{EnsureVisible();};
+            IsVisibleChanged+=delegate{if(!hub.Demo&&IsVisible)check.Start();else check.Stop();};
+        }
+        IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool done){
+            if(msg==0x7E||msg==0x1A||msg==0x02E0)Dispatcher.BeginInvoke(new Action(Position));
+            if(msg==0x21){done=true;return new IntPtr(3);}
+            return IntPtr.Zero;
+        }
+        public void Display(){
+            if(!hub.P.Dock)return;
+            if(!IsVisible){Show();wasPlaced=false;PreviewMotion();}
+            Position();
+            if(!wasPlaced&&hwnd!=IntPtr.Zero){
+                wasDesktop=IsDesktop();
+                SetWindowPos(hwnd,wasDesktop?IntPtr.Zero:new IntPtr(1),0,0,0,0,0x0013);
+                wasPlaced=true;
+            }
+        }
+        public void RestMotion(){Leave();}
+        public void Reposition(){wasPlaced=false;Position();Display();}
+        void Position(){
+            if(hub.Demo||designedWidth<1)return;
+            var screen=Displays.ScreenFor(hub.P.Display,false);
+            monitorArea=screen.WorkingArea;
+            double dpi=Displays.Scale(screen);
+            work=new Rect(monitorArea.Left/dpi,monitorArea.Top/dpi,monitorArea.Width/dpi,monitorArea.Height/dpi);
+            double scale=Math.Max(.2,Math.Min(1,(work.Width-10)/designedWidth));
+            Width=designedWidth*scale;Height=designedHeight*scale;
+            surface.LayoutTransform=scale<.999?new ScaleTransform(scale,scale):Transform.Identity;
+            var bounds=Displays.Place(monitorArea,Width,Height,dpi,Math.Max(0,hub.P.Gap-16),false);
+            Displays.Position(this,bounds,dpi);
+        }
+        bool IsFrontAtCenter(){
+            if(!IsVisible||hwnd==IntPtr.Zero||ActualWidth<=0||ActualHeight<=0)return false;
+            try {
+                var pt=PointToScreen(new Point(ActualWidth/2,ActualHeight/2));
+                return WindowFromPoint(new POINT{X=(int)pt.X,Y=(int)pt.Y})==hwnd;
+            }catch{return false;}
+        }
+        void EnsureVisible(){
+            if(!IsVisible||hwnd==IntPtr.Zero||!hub.P.Dock||hub.Ending)return;
+            bool desktop=IsDesktop();
+            if(desktop&&monitorArea!=Displays.ScreenFor(hub.P.Display,false).WorkingArea)Position();
+            if(desktop&&(!wasDesktop||IsIconic(hwnd)||!IsWindowVisible(hwnd)||!IsFrontAtCenter())){
+                if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4);
+                SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0053);
+            }
+            bool returned=desktop&&!wasDesktop;
+            wasDesktop=desktop;
+            if(returned&&hub.Air!=null)hub.Air.Update();
+        }
+        public object Measurement(){
+            return new {visible=IsVisible,shown=IsWindowVisible(hwnd),minimized=IsIconic(hwnd),desktopActive=IsDesktop(),hit=IsFrontAtCenter(),
+                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.Pins.Count,topmost=Topmost};
+        }
+        ContextMenu DockMenu() {
+            var menu=new ContextMenu();
+            menu.Items.Add(UI.Item("打开应用库",UI.Apps,delegate{hub.Show("首页");}));
+            menu.Items.Add(UI.Item("游戏库",UI.Game,delegate{hub.Show("游戏库");}));
+            menu.Items.Add(UI.Item("管理启动栏",UI.Pin,delegate{hub.Show("启动栏");}));
+            menu.Items.Add(UI.Item("立即同步",UI.Refresh,delegate{hub.Sync.Run(true);}));
+            UI.Split(menu);
+            menu.Items.Add(UI.Item("桌面文件",UI.Folder,delegate{hub.OpenFolder(Files.Desktop);}));
+            menu.Items.Add(UI.Item(hub.DesktopHidden?"显示原桌面图标":"隐藏桌面图标",hub.DesktopHidden?UI.Eye:UI.Hide,hub.ToggleDesktop));
+            menu.Items.Add(UI.Item("特效中心","\uE790",delegate{hub.Show("特效中心");}));
+            menu.Items.Add(UI.Item("设置",UI.Settings,delegate{hub.Show("设置");}));
+            menu.Items.Add(UI.Item("恢复原桌面并停用自启",UI.Back,delegate{hub.Quit(true);},UI.Soft));
+            return menu;
+        }
+        Button Fit(Button b,double w,double h) {
+            b.Width=w;b.Height=h;b.Focusable=false;b.IsTabStop=false;
+            ToolTipService.SetPlacement(b,PlacementMode.Top);ToolTipService.SetVerticalOffset(b,-11);
+            return b;
+        }
+        // The row itself never moves. Each glyph has a private transform and a small pool of light.
+        sealed class Cell {
+            public ScaleTransform Zoom=new ScaleTransform(1,1);
+            public TranslateTransform Lift=new TranslateTransform();
+            public FrameworkElement Halo,Line;
+            public double Amount;
+        }
+        readonly List<Cell> cells=new List<Cell>();
+        double pitch,iconSize;
+        FrameworkElement lights;
+        TranslateTransform lightX;
+        bool tracking;
+        public static double Weight(double cellsAway){
+            double x=Math.Min(1,Math.Abs(cellsAway)/1.89);
+            double s=Math.Cos(x*Math.PI/2);
+            return s*s;
+        }
+        internal void PointAt(double x,bool immediate=false){
+            bool over=x>=0&&x<=cells.Count*pitch&&((Motion.Full&&hub.P.Has(Fx.Dock))||immediate);
+            for(int i=0;i<cells.Count;i++){
+                var c=cells[i];
+                double a=over?Weight(x/pitch-i-.5):0;
+                if(!immediate&&Math.Abs(c.Amount-a)<.024&&a>0)continue;
+                if(!immediate&&a==0&&c.Amount==0)continue;
+                c.Amount=a;
+                double k=hub.P.Strength(Fx.Dock)/100d;
+                double scale=1+a*.405*k,y=-a*iconSize*.48*k;
+                if(immediate){
+                    c.Zoom.ScaleX=c.Zoom.ScaleY=scale;c.Lift.Y=y;c.Halo.Opacity=a;c.Line.Opacity=a;
+                }else{
+                    int ms=a>0?155:256;
+                    Motion.Scale(c.Zoom,scale,ms,true);
+                    Motion.Move(c.Lift,TranslateTransform.YProperty,y,ms,true);
+                    Motion.Fade(c.Halo,a,ms);Motion.Fade(c.Line,a,ms);
+                }
+            }
+        }
+        public void PreviewMotion(){
+            if(hub.Demo||!IsVisible||!Motion.Enabled)return;
+            Motion.Entrance(surface,7,0,270,.982);
+            if(!Motion.Full||!hub.P.Has(Fx.Dock))return;
+            int i=0;
+            foreach(var c in cells){
+                var a=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+                int wait=45*i++;
+                a.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait))));
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(-.1*hub.P.Strength(Fx.Dock),KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait+170)),Motion.Ease()));
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait+440)),Motion.Ease(true)));
+                c.Lift.BeginAnimation(TranslateTransform.YProperty,a);
+            }
+        }
+        void Follow(object sender,MouseEventArgs e){
+            if(!Motion.Full||lights==null||!hub.P.Has(Fx.Shine))return;
+            double x=e.GetPosition(surface).X;
+            if(!tracking){tracking=true;lightX.X=x-74;Motion.Fade(lights,hub.P.Strength(Fx.Shine)*.01,180);}
+            else if(Math.Abs((double)lightX.GetAnimationBaseValue(TranslateTransform.XProperty)+74-x)>2)
+                Motion.Move(lightX,TranslateTransform.XProperty,x-74,128);
+        }
+        void Leave(){
+            tracking=false;if(lights!=null)Motion.Fade(lights,0,250);PointAt(-1);
+        }
+        static Border Divider(double size){
+            var line=UI.Size(UI.Rule(true,"#509EB9EE",11),1,size-2);
+            line.Background=UI.Gradient("#1A99CFFF","#8A99CFFF",88);return line;
+        }
+        public void RefreshShelf(){
+            cells.Clear();tracking=false;
+            double size=hub.P.Size==0?29:hub.P.Size==2?44:36;
+            double unit=size+21,inside=size+17,bar=inside+17;
+            pitch=unit;iconSize=size;
+            var row=UI.Row();row.HorizontalAlignment=HorizontalAlignment.Center;
+            var logo=Icons.Image(Icons.Logo,size+1);
+            var logoButton=Fit(UI.Btn(UI.Center(UI.Row(logo,UI.Margin(UI.T("应用库",14,UI.White,true),10,0,3))),delegate{hub.Show("首页");},"打开应用库"+(hub.Hotkey==""?"":"  ·  "+hub.Hotkey)),size+77,inside);
+            UI.Animate(logoButton,logo,1.16);row.Children.Add(logoButton);
+            var game=UI.Glyph(UI.Game,23,"#CCC0FF");
+            var display=Fit(UI.Btn(UI.Center(UI.Row(game,UI.Margin(UI.T("游戏",14,"#F0EBFF",true),7))),delegate{hub.Show("游戏库");},"打开游戏库"),81,inside);
+            UI.Animate(display,game,1.19);row.Children.Add(display);
+            row.Children.Add(Divider(size));
+            var pins=hub.Pins;
+            var rail=UI.Row();rail.Background=Brushes.Transparent;
+            foreach(var e in pins) {
+                var entry=e;var cell=new Cell();
+                var img=UI.Center(UI.AppIcon(e,size));
+                var move=new TransformGroup();move.Children.Add(cell.Zoom);move.Children.Add(cell.Lift);
+                img.RenderTransformOrigin=new Point(.5,.5);img.RenderTransform=move;
+                var halo=UI.Size(UI.Box(null,null,20),unit+5,inside);
+                halo.Background=UI.Glow("#83498BFF");halo.Opacity=0;
+                var line=UI.Size(UI.Box(null,"#ACF1FF",2),14,3);
+                line.VerticalAlignment=VerticalAlignment.Bottom;line.Margin=new Thickness(0,0,0,1);line.Opacity=0;
+                cell.Halo=halo;cell.Line=line;cells.Add(cell);
+                var layers=UI.Layers(halo,img,line);layers.IsHitTestVisible=false;layers.Height=inside-2;layers.Width=unit-2;
+                var b=Fit(UI.Btn(layers,delegate{hub.Launch(entry);},e.Title(hub.P)),unit,inside);
+                UI.Context(b,()=>hub.AppMenu(entry));rail.Children.Add(b);
+            }
+            rail.MouseMove+=delegate(object o,MouseEventArgs e){PointAt(e.GetPosition(rail).X);};
+            rail.MouseLeave+=delegate{PointAt(-1);};
+            row.Children.Add(rail);
+            if(pins.Count==0){
+                row.Children.Add(Fit(UI.Btn(UI.Center(UI.Row(UI.G(UI.Plus,15,UI.Blue),UI.Margin(UI.T("固定应用",13,UI.Pale),6))),delegate{hub.Show("启动栏");},"管理启动栏"),114,inside));
+            }
+            row.Children.Add(Divider(size));
+            var files=UI.Glyph(UI.Folder,21,"#C3DFFF");
+            var fb=Fit(UI.Btn(files,delegate{hub.OpenFolder(Files.Desktop);},"打开桌面文件夹"),42,inside);
+            UI.Animate(fb,files,1.16);row.Children.Add(fb);
+            var eye=UI.Glyph(hub.DesktopHidden?UI.Eye:UI.Hide,20,UI.Pale);
+            var eb=Fit(UI.Btn(eye,hub.ToggleDesktop,hub.DesktopHidden?"显示原桌面图标":"隐藏桌面图标"),42,inside);
+            UI.Animate(eb,eye,1.14);row.Children.Add(eb);
+            Button more=null;
+            var dots=UI.G(UI.Menu,19,UI.Pale);
+            more=Fit(UI.Btn(dots,delegate{UI.Open(DockMenu(),more,true);},"管理启动栏与桌面"),38,inside);
+            UI.Animate(more,dots,1.22);row.Children.Add(more);
+            row.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+            double barWidth=row.DesiredSize.Width+30;
+            double radius=hub.P.Size==0?22:hub.P.Size==1?26:30;
+            var backing=UI.Box(null,null,radius,0,"#7897B5EA");
+            backing.Background=new LinearGradientBrush(new GradientStopCollection{
+                new GradientStop(UI.B("#F2355189").Color,0),new GradientStop(UI.B("#F121345B").Color,.30),
+                new GradientStop(UI.B("#F016223E").Color,.72),new GradientStop(UI.B("#EE272850").Color,1)},13);
+            backing.BorderBrush=new LinearGradientBrush(new GradientStopCollection{
+                new GradientStop(UI.B("#C2C0EDFF").Color,0),new GradientStop(UI.B("#657597D4").Color,.38),
+                new GradientStop(UI.B("#365779BD").Color,.71),new GradientStop(UI.B("#9D9B93EF").Color,1)},66);
+            backing.Effect=UI.Shadow(18,4,.48);
+            var wash=UI.Box(null,null,radius-1);
+            wash.Margin=new Thickness(1);
+            wash.Background=UI.Gradient("#12CBFAFF","#01284870",90);
+            var glint=UI.Size(UI.Box(null,null,1),Math.Min(280,barWidth*.43),1);
+            glint.VerticalAlignment=VerticalAlignment.Top;
+            glint.Background=UI.Glow("#C9D6FCFF");
+            lightX=new TranslateTransform();
+            var beam=UI.Size(UI.Box(null,null,8),148,bar*1.25);
+            beam.Background=UI.Glow("#454EA9FF");beam.RenderTransform=lightX;
+            beam.HorizontalAlignment=HorizontalAlignment.Left;beam.VerticalAlignment=VerticalAlignment.Center;beam.Opacity=0;
+            lights=beam;
+            var glass=UI.Layers(wash,glint,beam);glass.IsHitTestVisible=false;
+            glass.Clip=new RectangleGeometry(new Rect(0,0,barWidth,bar),radius,radius);
+            if(UI.IsGlass){
+                backing.Background=UI.Paint(UI.Parse("#220E2A4E"));
+                backing.Effect=UI.Shadow(18,5,.39);
+            }
+            surface.Child=UI.Layers(backing,new Frost(true,radius),glass,row);
+            surface.CornerRadius=new CornerRadius(radius);
+            double bottom=Math.Min(16,Math.Max(3,hub.P.Gap));
+            surface.Margin=new Thickness(18,28,18,bottom);
+            designedWidth=barWidth+36;designedHeight=bar+28+bottom;
+            Width=designedWidth;Height=designedHeight;Position();
+        }
+    }
+}
