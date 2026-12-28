@@ -28,15 +28,22 @@ namespace Xingyu {
             foreach(var map in new[]{p.Recent,p.Added})
                 foreach(string k in map.Where(x=>x.Value<0||x.Value>DateTime.MaxValue.Ticks).Select(x=>x.Key).ToArray())map.Remove(k);
             p.Strengths=p.Strengths??new Dictionary<string,int>();
-            p.Theme=p.Schema<2?3:Limit(p.Theme,0,3);
+            p.Theme=p.Schema<2?3:Limit(p.Theme,0,UI.Themes.Length-1);
+            BootTheme.Validate(p);
             p.MotionLevel=Limit(p.MotionLevel,0,2);p.Size=Limit(p.Size,0,2);p.Gap=Limit(p.Gap,3,160);
             // Do not opt into high refresh when repairing a corrupt setting.
             if(p.Quality!=EffectField.HighRefresh)p.Quality=Limit(p.Quality,0,3);
             p.GlassOpacity=Limit(p.GlassOpacity,64,98);p.Blur=Limit(p.Blur,0,48);
+            UI.ValidateMaterials(p);
             p.AudioStyle=Limit(p.AudioStyle,0,2);p.AudioHeight=Limit(p.AudioHeight,18,80);
-            p.GlobalMotionStyle=Limit(p.GlobalMotionStyle,0,4);p.GlobalMotionSpeed=Limit(p.GlobalMotionSpeed,60,160);
+            p.GlobalMotionStyle=Motion.NormalizeProfile(p.GlobalMotionStyle);p.AppLaunchStyle=Limit(p.AppLaunchStyle,0,3);p.GlobalMotionSpeed=Limit(p.GlobalMotionSpeed,60,160);
+            p.UpdateLatestVersion=ReleaseChecker.StableVersion(p.UpdateLatestVersion);
+            p.UpdateNotifiedVersion=ReleaseChecker.StableVersion(p.UpdateNotifiedVersion);
+            if(p.UpdateAttemptUtc<0||p.UpdateAttemptUtc>DateTime.UtcNow.Ticks)p.UpdateAttemptUtc=0;
+            if(p.UpdateCheckedUtc<0||p.UpdateCheckedUtc>DateTime.UtcNow.Ticks)p.UpdateCheckedUtc=0;
             p.AudioWidth=Limit(p.AudioWidth,35,100);p.AudioSensitivity=Limit(p.AudioSensitivity,50,200);
             p.DockPlayStyle=Limit(p.DockPlayStyle,0,4);p.DockPlayStrength=Limit(p.DockPlayStrength,0,100);
+            if(p.IslandSide<0||p.IslandSide>2)p.IslandSide=0;
             p.Accent=UI.Hex(p.Accent,"#2562D6");p.ParticleColor=UI.Hex(p.ParticleColor,"#98DFFF");
             p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
             p.FxMask&=8191;

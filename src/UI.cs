@@ -108,7 +108,7 @@ namespace Xingyu {
             var text=T(label,13,primary?White:Pale,true);
             var row=Row(code==null?null:Margin(Glyph(code,14,primary?White:Blue),0,0,8),text);
             var b=Btn(Center(row),click,null,primary?"#536FEA":"#243553");
-            if(primary&&IsGlass){
+            if(primary&&IsLightPalette){
                 text.Foreground=Brushes.White;
                 if(row.Children.Count>1&&row.Children[0] is TextBlock)((TextBlock)row.Children[0]).Foreground=Brushes.White;
             }

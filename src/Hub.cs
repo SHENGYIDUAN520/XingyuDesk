@@ -110,9 +110,11 @@ namespace Xingyu {
         public Prefs P;
         public Snapshot Data;
         public Refresh Sync;
+        public ReleaseChecker Updates;LaunchCue launchCue;
         public Atmosphere Air;
         public Library Window;
         public Shelf Dock;
+        public IslandWindow Island;
         public bool Demo,Ready,Ending,DesktopHidden,SetupMode;
         public string Hotkey="";
         Forms.NotifyIcon tray;
@@ -134,7 +136,7 @@ namespace Xingyu {
             P=Files.Settings();Data=demo?Files.Cached():new Snapshot();
             if(Data.Entries.Count>0)P.Update(Data);
             UI.ApplyLook(P);
-            if(!demo)Sync=new Refresh(this);
+            if(!demo){Sync=new Refresh(this);Updates=new ReleaseChecker(this);}
         }
         public List<Entry> Visible {get{return Data.Entries.Where(x=>x.Visible(P)).ToList();}}
         public List<Entry> Pins {get{return P.Pins.Select(id=>Data.Entries.FirstOrDefault(x=>x.Id==id&&x.Visible(P))).Where(x=>x!=null).ToList();}}
@@ -148,6 +150,13 @@ namespace Xingyu {
             if(P.Schema<3&&P.StartedClean&&DesktopView.Hidden())DesktopView.Set(false);
             P.StartedClean=false;
             SetupMode=setup||silent;
+            if(silent&&!setup&&P.RandomThemeOnLogin){
+                var previous=P.Clone();
+                if(BootTheme.Apply(P,true,BootTheme.CurrentLoginKey(),new Random())){
+                    if(Files.Save(P))UI.ApplyLook(P);
+                    else{P=previous;UI.ApplyLook(P);LastWarning="本次随机主题未保存，已保留原主题";}
+                }
+            }
             if(setup){
                 if(!Prompt.Confirm(null,"配置星屿桌面","即将创建开始菜单快捷方式、启用登录时启动，并开启清爽模式。","清爽模式会隐藏桌面图标，文件仍保留在原位。可在启动栏或设置中恢复。","应用设置",false)){
                     Ending=true;Application.Current.Shutdown();return;
@@ -169,6 +178,7 @@ namespace Xingyu {
             dockMs=startup.ElapsedMilliseconds;
             if(!silent)Show(games?"游戏库":"首页");
             Air=new Atmosphere(this);
+            SyncIsland();
             // Paint cached entries first. Only the background STA enumerates the machine.
             Sync.Configure();
             Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
@@ -198,6 +208,7 @@ namespace Xingyu {
                 }
             };
             statusCheck.Start();
+            if(Updates!=null)Updates.Start();
             SystemParameters.StaticPropertyChanged+=AnimationPreference;
         }
         void AnimationPreference(object sender,System.ComponentModel.PropertyChangedEventArgs e){
@@ -243,8 +254,10 @@ namespace Xingyu {
                     m.Items.Add(UI.Item("打开桌面文件夹",UI.Folder,delegate{OpenFolder(Files.Desktop);}));
                     m.Items.Add(UI.Item(DesktopView.Hidden()?"显示原桌面图标":"隐藏桌面图标",UI.Eye,ToggleDesktop));
                     m.Items.Add(UI.Item(P.Dock?"收起启动栏":"显示启动栏",UI.Pin,ToggleDock));
+                    m.Items.Add(UI.Item(P.IslandEnabled?"隐藏灵动岛":"显示灵动岛",UI.Clock,ToggleIsland));
                     m.Items.Add(UI.Item("特效中心","\uE790",delegate{Show("特效中心");}));
                     m.Items.Add(UI.Item("设置",UI.Settings,delegate{Show("设置");}));
+                    m.Items.Add(UI.Item("检查更新",UI.Refresh,delegate{Show("设置");if(Updates!=null)Updates.Check(true);}));
                     UI.Split(m);
                     m.Items.Add(UI.Item("恢复原桌面并停用自启",UI.Back,delegate{Quit(true);}));
                     m.Items.Add(UI.Item("退出星屿桌面",UI.Close,delegate{Quit(false);}));
@@ -327,6 +340,8 @@ namespace Xingyu {
                 Files.Write(Path.Combine(Files.Data,"setup.json"),Json.Write(new{
                     ready=Ready,time=DateTime.Now.ToString("s"),version=Files.Version,hotkey=Hotkey,autostart=Startup.Enabled,
                     quality=P.Quality,highRefresh=P.Quality==EffectField.HighRefresh,fxFps=Air==null?0:Air.EffectiveFps,fxDensity=Air==null?0:Air.EffectiveDensity,
+                    island=P.IslandEnabled,islandReady=Island!=null,islandVisible=Island!=null&&Island.IsVisible,
+                    islandSuspended=Air!=null&&Air.IslandBlocked,
                     data=Data.Entries.Count,games=Data.Entries.Count(x=>x.Game(P)),desktop=DesktopView.Status(),dock=Dock.Measurement(),
                     watch=Sync.Count,registry=Sync.RegistryCount,alerts=Data.Issues,warning=LastWarning,cache=loadedEntries,dockMs=dockMs,readyMs=startup.ElapsedMilliseconds,protectedIcons=lease.Active
                 }),false);
@@ -351,11 +366,33 @@ namespace Xingyu {
             if(!P.Dock)P.CleanDesktop=false;
             Save();Reload();
         }
+        public void ToggleIsland(){
+            P.IslandEnabled=!P.IslandEnabled;
+            if(Air!=null)Air.Update();
+            Changed(null);
+        }
+        void SyncIsland(){
+            if(Demo||Ending||Air==null)return;
+            if(!P.IslandEnabled){
+                if(Island!=null){Island.Shutdown();Island=null;}
+                return;
+            }
+            try{
+                if(Island==null)Island=new IslandWindow(this);
+                Island.Configure(Air.IslandBlocked);
+            }catch(Exception e){
+                if(Island!=null){Island.Shutdown();Island=null;}
+                Files.Log("灵动岛窗口",e);LastWarning="灵动岛暂未显示，请在设置中重新开启";
+            }
+        }
         public void Reload(){
             if(Window!=null)Window.ClearIndex();
+            SyncIsland();
             if(Dock!=null){Dock.RefreshShelf();if(!Demo){if(P.Dock)Dock.Display();else Dock.Hide();}}
             if(Window!=null&&(Demo||Window.IsVisible))Window.Rebuild(true);
         }
+        public void UpdateReleaseStatus(){if(Window!=null)Window.RefreshReleaseStatus();}
+        public void OpenReleasePage(){Shell(ReleaseChecker.Home);}
         public void Notice(string text){
             if(Window!=null&&Window.IsVisible){Window.Toast(text);return;}
             if(tray!=null)try{tray.ShowBalloonTip(2200,Files.Brand,text,Forms.ToolTipIcon.Info);}catch{}
@@ -381,12 +418,22 @@ namespace Xingyu {
             if(Demo)return;
             try{
                 using(var proc=Process.Start(Command(e))){}
+                ShowLaunchCue(e);
                 P.Recent[e.Id]=DateTime.Now.Ticks;Save();
-                if(P.HideOnLaunch&&Window!=null&&Window.IsVisible)Window.Collapse();
+                FinishLaunchWindow();
             }catch(System.ComponentModel.Win32Exception ex){
                 if(ex.NativeErrorCode!=1223)Notice("无法启动 "+e.Title(P)+"，请检查程序或平台是否可用");
             }catch(Exception){Notice("未找到 "+e.Title(P)+"，正在重新同步");Sync.Run(false);}
         }
+        internal void FinishLaunchWindow(){if(P.HideOnLaunch&&Window!=null&&Window.IsVisible)Window.Collapse();}
+        void ShowLaunchCue(Entry entry){
+            try{
+                if(launchCue==null)launchCue=new LaunchCue();
+                launchCue.Show(P,entry);
+            }catch(Exception error){Files.Log("启动动效",error);}
+        }
+        public void PreviewLaunchCue(){ShowLaunchCue(null);}
+        public void StopLaunchCue(){if(launchCue!=null)launchCue.Close();}
         void Shell(string file,string args="") {
             if(Demo)return;
             try{using(var proc=Process.Start(new ProcessStartInfo(file,args){UseShellExecute=true})){}}
@@ -504,7 +551,8 @@ namespace Xingyu {
                     Files.Log("关闭自启",ex);Save();Notice("桌面已恢复，请检查 Windows 启动应用和任务计划程序中的星屿启动项");return;
                 }
             }
-            UI.CloseActiveMenu();Save();Ending=true;
+            UI.CloseActiveMenu();StopLaunchCue();Save();Ending=true;
+            if(Island!=null)Island.Shutdown();
             Action finish=delegate{Application.Current.Shutdown();};
             if(Window!=null&&Window.IsVisible&&Window.WindowState!=System.Windows.WindowState.Minimized)Window.AnimateShutdown(finish);
             else if(Dock!=null&&Dock.IsVisible)Dock.AnimateShutdown(finish);
@@ -514,9 +562,11 @@ namespace Xingyu {
             if(lease.Active&&lease.Restore()){P.StartedClean=false;Save();}
             if(firstScan!=null)firstScan.Stop();
             SystemParameters.StaticPropertyChanged-=AnimationPreference;
-            if(Dock!=null)Dock.StopMonitoring();
+            if(Dock!=null)Dock.StopMonitoring();if(launchCue!=null)launchCue.Dispose();
             if(Air!=null)Air.Dispose();
+            if(Island!=null)Island.Shutdown();
             if(Sync!=null)Sync.Dispose();
+            if(Updates!=null)Updates.Dispose();
             if(statusCheck!=null)statusCheck.Stop();
             if(tray!=null){tray.Visible=false;tray.Dispose();}
             if(icon!=null)icon.Dispose();

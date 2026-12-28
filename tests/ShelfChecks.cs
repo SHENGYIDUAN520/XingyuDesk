@@ -256,6 +256,41 @@ namespace Xingyu {
                 Check(!layer.Running&&layer.Count==0,"dock effect switch also respects global settings");
             }finally{layer.Clear();}
         }
+        static void LaunchCueProbe(){
+            var previous=UI.Look;var p=new Prefs{Theme=3,AppLaunchAnimation=true,AppLaunchStyle=0,Quality=2};UI.ApplyLook(p);
+            using(var cue=new LaunchCue()){
+                try{
+                    var foreground=GetForegroundWindow();
+                    Check(cue.Show(p,null)&&cue.Active!=null&&cue.Active.IsProtected,"launch cue opens protected and noninteractive");
+                    Check(GetForegroundWindow()==foreground,"launch cue does not activate or steal focus");
+                    var own=cue.Active;Pump(70);
+                    p.AppLaunchStyle=1;Check(cue.Show(p,null)&&own.Finished&&cue.Active!=own,"new launch cue replaces old window");
+                    p.AppLaunchStyle=2;Check(cue.Show(p,null),"energy cue shows");
+                    Check(Until(()=>cue.Active==null,1700),"launch cue auto closes with no remaining window");
+                }finally{UI.ApplyLook(previous);}
+            }
+        }
+        static void LaunchCueChecks(){
+            var p=Files.Validate(new Prefs{AppLaunchStyle=99});
+            Check(p.AppLaunchAnimation&&p.AppLaunchStyle==3&&p.Clone().AppLaunchStyle==3,"launch cue style defaults and clamps");
+            Check(LaunchCue.Allowed(p,true,false,false)&&!LaunchCue.Allowed(p,false,false,false)&&!LaunchCue.Allowed(p,true,true,false)&&!LaunchCue.Allowed(p,true,false,true),"launch cue honors global motion, power saver, fullscreen");
+            p.AppLaunchAnimation=false;Check(!LaunchCue.Allowed(p,true,false,false)&&!p.Clone().AppLaunchAnimation,"launch cue off persists");
+            var area=new System.Drawing.Rectangle(-1920,0,1920,1040);
+            foreach(var point in new[]{new System.Drawing.Point(-1900,3),new System.Drawing.Point(-5,1030)}){
+                var placed=LaunchCueWindow.Place(area,point,1.5);Check(area.Contains(placed)&&placed.Width==216&&placed.Height==216,"launch cue stays in monitor work area");
+            }
+            var cuePanel=new LaunchCuePanel(new System.Windows.Controls.Image(),0,UI.Parse("#46CFE3"),false);
+            var cueCanvas=cuePanel.Children[1] as System.Windows.Controls.Canvas;
+            Check(cuePanel.Width==144&&cuePanel.Height==144&&cueCanvas!=null&&cueCanvas.Children.Count==1&&cueCanvas.Children[0] is System.Windows.Controls.Image,"launch cue is compact and contains only icon and art, no text");
+            var frames=new System.Collections.Generic.List<byte[]>();
+            for(int n=0;n<3;n++){
+                var art=new LaunchCueArt(n,UI.Parse("#46CFE3"),false);art.Frame(.20);
+                var bmp=Paint(art,144,144);var a=new byte[144*144*4];bmp.CopyPixels(a,144*4,0);
+                art.Frame(.48);bmp=Paint(art,144,144);var b=new byte[144*144*4];bmp.CopyPixels(b,144*4,0);
+                Check(!a.SequenceEqual(b),"launch cue style "+n+" animates distinct actual pixels");frames.Add(b); Check(b[3]==0&&b[(144*144-1)*4+3]==0,"launch cue transparent corners "+n);
+            }
+            Check(!frames[0].SequenceEqual(frames[1])&&!frames[1].SequenceEqual(frames[2])&&!frames[0].SequenceEqual(frames[2]),"three launch cue effects render differently");
+        }
         static void GlobalMotionProbe(){
             var h=new Hub(true);Populate(h);
             h.P.GlobalMotionStyle=1;h.P.GlobalMotionSpeed=100;h.P.Quality=4;h.P.MotionLevel=0;UI.ApplyLook(h.P);
@@ -263,6 +298,11 @@ namespace Xingyu {
             try{
                 w.Open("首页");Pump(550);
                 Check(w.IsVisible&&!w.ClosingNow&&w.WindowState==WindowState.Normal,"real library opening finishes normally");
+                h.P.HideOnLaunch=false;h.FinishLaunchWindow();Pump(650);
+                Check(w.IsVisible&&!w.ClosingNow,"launch completion keeps library visible when auto collapse is off");
+                h.P.HideOnLaunch=true;h.FinishLaunchWindow();Pump(650);
+                Check(!w.IsVisible&&!w.ClosingNow,"launch completion hides library when auto collapse is on");
+                w.Open("首页");Pump(550);
                 w.Collapse();Pump(65);
                 Check(w.ClosingNow,"real library collapse animates before hiding");
                 w.Open("游戏库");Pump(650);
@@ -277,6 +317,11 @@ namespace Xingyu {
                 Check(count==1,"exit animation completes exactly once");
                 w.Open("首页");Pump(550);h.P.GlobalMotionStyle=4;UI.ApplyLook(h.P);w.Collapse();Pump(650);w.Open("游戏库");Pump(650);
                 Check(w.IsVisible&&!w.ClosingNow,"random transition can collapse and reopen a real window");
+                foreach(int style in new[]{5,6,7,8}){
+                    h.P.GlobalMotionStyle=style;UI.ApplyLook(h.P);
+                    w.Collapse();Pump(650);w.Open("首页");Pump(650);
+                    Check(w.IsVisible&&!w.ClosingNow,"new style "+style+" real window reopens after collapse");
+                }
                 h.P.MotionLevel=2;UI.ApplyLook(h.P);w.Collapse();
                 Check(!w.IsVisible&&!w.ClosingNow,"disable animations collapses immediately");
             }finally{w.Close();h.Dispose();}
@@ -286,9 +331,9 @@ namespace Xingyu {
             Check(p.GlobalMotionStyle==4&&p.GlobalMotionSpeed==160&&new Prefs().GlobalMotionStyle==1&&p.Clone().GlobalMotionSpeed==160,
                 "new global motion preferences default, clamp and persist");
             p.GlobalMotionStyle=4;UI.ApplyLook(p);
-            Check(p.Clone().GlobalMotionStyle==4&&Motion.Profiles.Length==5,"random global transition option persists and is selectable");
-            int[] chosen=Enumerable.Range(0,40).Select(i=>Motion.ChooseProfile()).ToArray();
-            Check(Enumerable.Range(0,10).All(n=>chosen.Skip(n*4).Take(4).Distinct().Count()==4),"random transition covers all four styles in each shuffled bag");
+            Check(p.Clone().GlobalMotionStyle==4&&Motion.Profiles.Length==9,"random global transition option persists and is selectable");
+            int[] chosen=Enumerable.Range(0,80).Select(i=>Motion.ChooseProfile()).ToArray();
+            Check(Enumerable.Range(0,10).All(n=>chosen.Skip(n*8).Take(8).Distinct().Count()==8&&chosen.Skip(n*8).Take(8).All(x=>x!=4)),"random transition covers all eight styles in each shuffled bag");
             Check(Enumerable.Range(1,chosen.Length-1).All(i=>chosen[i]!=chosen[i-1]),"random transition never repeats adjacent styles across bag boundaries");
             var fade=Motion.Pose(0,true,false,1,true);var bounce=Motion.Pose(1,true,false,1,true);
             var left=Motion.Pose(2,false,false,-1,true);var right=Motion.Pose(2,false,false,1,true);var zoom=Motion.Pose(3,true,false,1,true);
@@ -296,6 +341,23 @@ namespace Xingyu {
                 "four transition styles use distinct bounded transforms");
             Check(Motion.Pose(2,true,false,1,false).X==0&&Motion.Pose(3,true,true,1,false).Scale==1,
                 "reduced motion removes movement and scale");
+            int[] newStyles={5,6,7,8};
+            foreach(int style in newStyles){
+                p.GlobalMotionStyle=style;UI.ApplyLook(p);
+                Check(Files.Validate(p.Clone()).GlobalMotionStyle==style&&Motion.ChooseProfile()==style,"new motion style "+style+" persists and selects");
+                var incoming=Motion.Pose(style,true,false,1,true);var outgoing=Motion.Pose(style,true,true,1,true);var reduced=Motion.Pose(style,true,true,1,false);
+                Check(incoming.Scale>=.75&&incoming.ScaleY>=.9&&Math.Abs(incoming.Angle)<=5&&Math.Abs(outgoing.Angle)<=5&&Math.Abs(incoming.X)<=50&&Math.Abs(incoming.Y)<=50&&reduced.Scale==1&&reduced.ScaleY==1&&reduced.X==0&&reduced.Y==0&&reduced.Angle==0,
+                    "new style "+style+" bounded and honors reduced motion");
+            }
+            var vertical=Motion.Pose(5,true,false,1,true);var rotate=Motion.Pose(6,true,false,1,true);var expand=Motion.Pose(7,true,false,1,true);var diagonal=Motion.Pose(8,true,false,1,true);
+            Check(vertical.Y>35&&vertical.X==0&&rotate.Angle!=0&&expand.ScaleY>expand.Scale&&diagonal.X!=0&&diagonal.Y!=0,
+                "four new poses distinguish vertical, rotation, width expansion and diagonal");
+            var reverseView=new Border{Width=100,Height=100};
+            foreach(int style in newStyles){
+                p.GlobalMotionStyle=style;UI.ApplyLook(p);int finished=0;
+                Motion.WindowIn(reverseView);Pump(50);Motion.WindowOut(reverseView,delegate{finished++;});Motion.WindowIn(reverseView);
+                Check(!Until(()=>finished!=0,750)&&reverseView.RenderTransform.Value.IsIdentity&&reverseView.Opacity==1,"new transition "+style+" rapid reversal cancels exit and settles");
+            }
             p.GlobalMotionSpeed=60;UI.ApplyLook(p);int slow=Motion.TransitionDuration(true,false);
             p.GlobalMotionSpeed=160;UI.ApplyLook(p);Check(Motion.TransitionDuration(true,false)<slow,"higher motion speed shortens window animation");
             var view=new Border{Width=100,Height=100};int completed=0;
@@ -313,7 +375,7 @@ namespace Xingyu {
                 "motion-off exit callback completes synchronously without transform");
             p.MotionLevel=0;p.GlobalMotionSpeed=100;p.GlobalMotionStyle=1;UI.ApplyLook(p);
         }
-        static void ShelfChecks(){
+        static void ShelfChecks(){LaunchCueChecks();
             Check(Shelf.MinimizeRequest(0x112,0xf020)&&Shelf.MinimizeRequest(0x112,0xf023)&&
                 !Shelf.MinimizeRequest(0x112,0xf060)&&!Shelf.MinimizeRequest(0x18,0xf020),
                 "only the dock minimize command is consumed, including low system bits");

@@ -13,6 +13,7 @@ namespace Xingyu {
         }
         protected override void OnRender(DrawingContext d) {
             if(ActualWidth<2||ActualHeight<2)return;
+            if(!UI.IsGlass){d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));ThemeArt.Hero(d,UI.Theme,ActualWidth,ActualHeight);d.Pop();return;}
             var rng=new Random(Games?97:272);
             d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));
             d.PushTransform(new ScaleTransform(ActualWidth/850d,ActualHeight/152d));
@@ -131,7 +132,7 @@ namespace Xingyu {
         }
         void Check(object sender,EventArgs args){Refresh();}
         void Refresh(){
-            if(IsVisible&&Motion.Full&&UI.Look.Has(Fx.Sky)&&UI.Look.Strength(Fx.Sky)>0&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized)Begin();
+            if(UI.IsGlass&&IsVisible&&Motion.Full&&UI.Look.Has(Fx.Sky)&&UI.Look.Strength(Fx.Sky)>0&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized)Begin();
             else Stop();
         }
         void Stop(){

@@ -11,17 +11,18 @@ namespace Xingyu {
     // let the cursor reverse a transition without accumulating clocks.
     static class Motion {
         public static int Level,Quality=2,Profile=1,Speed=100;
-        public static readonly string[] Profiles={"轻盈淡入","弹性浮动","横向滑移","聚合缩放","随机过渡"};
+        public static readonly string[] Profiles={"轻盈淡入","弹性浮动","横向滑移","聚合缩放","随机过渡","纵向浮入","旋转轻展","宽窄舒展","对角滑入"};
         static readonly Random motionRandom=new Random();
-        static readonly int[] randomProfiles={0,1,2,3};
-        static int randomNext=4,lastProfile=1;
+        static readonly int[] randomProfiles={0,1,2,3,5,6,7,8};
+                static int randomNext=randomProfiles.Length,lastProfile=1;
+        internal static int NormalizeProfile(int profile){return profile<0?0:profile>=Profiles.Length?4:profile;}
         internal static int ChooseProfile(){
-            if(Profile!=4){randomNext=4;return lastProfile=Math.Max(0,Math.Min(3,Profile));}
+            int p=NormalizeProfile(Profile);if(p!=4){randomNext=randomProfiles.Length;return lastProfile=p;}
             if(randomNext>=randomProfiles.Length){
                 for(int i=randomProfiles.Length-1;i>0;i--){
                     int j=motionRandom.Next(i+1),v=randomProfiles[i];randomProfiles[i]=randomProfiles[j];randomProfiles[j]=v;
                 }
-                // Every four transitions contain all styles, with no adjacent repeat even across reshuffles.
+                // Every eight transitions cover all concrete styles, with no adjacent repeat across reshuffles.
                 if(randomProfiles[0]==lastProfile){
                     int j=motionRandom.Next(1,randomProfiles.Length),v=randomProfiles[0];randomProfiles[0]=randomProfiles[j];randomProfiles[j]=v;
                 }
@@ -102,14 +103,20 @@ namespace Xingyu {
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement,TransitionState> transitions=
             new System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement,TransitionState>();
         internal struct TransitionPose {
-            public double X,Y,Scale;
-            public TransitionPose(double x,double y,double scale){X=x;Y=y;Scale=scale;}
+            public double X,Y,Scale,ScaleY,Angle;
+            public TransitionPose(double x,double y,double scale,double scaleY=Double.NaN,double angle=0){
+                X=x;Y=y;Scale=scale;ScaleY=Double.IsNaN(scaleY)?scale:scaleY;Angle=angle;
+            }
         }
         internal static TransitionPose Pose(int style,bool window,bool outgoing,int direction,bool full){
             if(!full||style==0)return new TransitionPose(0,0,1);
             double sign=direction<0?-1:1;
             if(style==2)return new TransitionPose(sign*(window?28:24)*(outgoing?-1:1),0,window?.97:1);
             if(style==3)return new TransitionPose(0,0,window?(outgoing?.86:.88):.95);
+            if(style==5)return new TransitionPose(0,(window?46:29)*(outgoing?-1:1),1);
+            if(style==6)return new TransitionPose(0,window?9:5,window?.95:.975,Double.NaN,sign*(outgoing?3.2:-4.5));
+            if(style==7)return new TransitionPose(0,0,window?.77:.85,window?.97:.99);
+            if(style==8)return new TransitionPose(sign*(window?34:24)*(outgoing?-1:1),(window?23:15)*(outgoing?-1:1),window?.96:.985);
             return new TransitionPose(0,window?20:11,window?(outgoing?.91:.93):.985);
         }
         internal static int TransitionDuration(bool window,bool outgoing){
@@ -140,19 +147,27 @@ namespace Xingyu {
             int style=ChooseProfile();var pose=Pose(style,window,outgoing,direction,Full);
             int ms=TransitionDuration(window,outgoing);
             var scale=new ScaleTransform(1,1);var shift=new TranslateTransform();
-            var group=new TransformGroup();group.Children.Add(scale);group.Children.Add(shift);
+            var group=new TransformGroup();group.Children.Add(scale);
+            // Decompose the displayed scale/rotation before reversing an unfinished transition.
+            double priorX=Math.Sqrt(prior.M11*prior.M11+prior.M12*prior.M12);
+            double priorY=Math.Sqrt(prior.M21*prior.M21+prior.M22*prior.M22);
+            double priorAngle=Math.Atan2(prior.M12,prior.M11)*180/Math.PI;
+            RotateTransform rotate=null;
+            if(pose.Angle!=0||(outgoing&&Full&&Math.Abs(priorAngle)>.01)){rotate=new RotateTransform();group.Children.Add(rotate);}
+            group.Children.Add(shift);
             item.RenderTransformOrigin=new Point(.5,.5);item.RenderTransform=group;
             Func<double,double,double,DoubleAnimation> make=(from,to,current)=>TransitionValue(outgoing?current:from,outgoing?from:to,ms,outgoing);
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty,make(pose.Scale,1,prior.M11));
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty,make(pose.Scale,1,prior.M22));
-            shift.BeginAnimation(TranslateTransform.XProperty,make(pose.X,0,prior.OffsetX));
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,make(pose.Scale,1,Full?priorX:1));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,make(pose.ScaleY,1,Full?priorY:1));
+            if(rotate!=null)rotate.BeginAnimation(RotateTransform.AngleProperty,make(pose.Angle,0,Full?priorAngle:0));
+            shift.BeginAnimation(TranslateTransform.XProperty,make(pose.X,0,Full?prior.OffsetX:0));
             if(!outgoing&&Full&&style==1){
                 var settle=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.HoldEnd};
                 settle.KeyFrames.Add(new DiscreteDoubleKeyFrame(pose.Y,KeyTime.FromTimeSpan(TimeSpan.Zero)));
                 settle.KeyFrames.Add(new EasingDoubleKeyFrame(window?-2.5:-1.5,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms*.78)),Ease()));
                 settle.KeyFrames.Add(new EasingDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)),Ease()));
                 shift.BeginAnimation(TranslateTransform.YProperty,settle);
-            }else shift.BeginAnimation(TranslateTransform.YProperty,make(pose.Y,0,prior.OffsetY));
+            }else shift.BeginAnimation(TranslateTransform.YProperty,make(pose.Y,0,Full?prior.OffsetY:0));
             var fade=TransitionValue(outgoing?previousOpacity:0,outgoing?0:1,ms,outgoing);
             bool complete=false;
             Action finish=delegate{
@@ -209,7 +224,7 @@ namespace Xingyu {
                 if(sweep==null||!UI.Look.Has(Fx.Shine)||UI.Look.Strength(Fx.Shine)<=0)return;
                 var ray=new LinearGradientBrush(new GradientStopCollection{
                     new GradientStop(Colors.Transparent,0),new GradientStop(Colors.Transparent,.30),
-                    new GradientStop(UI.Parse(UI.IsGlass?"#DEFFFFFF":"#71A4D6FF"),.49),
+                    new GradientStop(UI.Parse(UI.IsLightPalette?"#DEFFFFFF":"#71A4D6FF"),.49),
                     new GradientStop(Colors.Transparent,.72),new GradientStop(Colors.Transparent,1)},23);
                 var sheen=new TranslateTransform(-1.2,0);ray.RelativeTransform=sheen;
                 sweep.Background=ray;sweep.Opacity=UI.Look.Strength(Fx.Shine)*.0085;
@@ -236,7 +251,9 @@ namespace Xingyu {
                     child.RenderTransformOrigin=new Point(.5,.5);
                     press=new ScaleTransform(1,1);child.RenderTransform=press;
                 }
-                int chosen=Profile==4?lastProfile:Profile;double compressed=chosen==1?.89:chosen==2?.94:chosen==3?.86:.96;Scale(press,down&&Full?compressed:1,down?76:225,!down&&chosen==1);
+                int chosen=Profile==4?lastProfile:Profile;double compressed=chosen==1?.89:chosen==2?.94:chosen==3?.86:chosen==6?.92:chosen==8?.93:.96;
+                if(chosen==7){Move(press,ScaleTransform.ScaleXProperty,down&&Full?.88:1,down?76:225);Move(press,ScaleTransform.ScaleYProperty,down&&Full?.98:1,down?76:225);}
+                else Scale(press,down&&Full?compressed:1,down?76:225,!down&&chosen==1);
             };
             button.PreviewMouseLeftButtonDown+=delegate{change(true);};
             button.PreviewMouseLeftButtonUp+=delegate{if(press!=null)change(false);};

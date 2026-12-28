@@ -14,7 +14,7 @@ namespace Xingyu {
                 Title=title,ShowInTaskbar=parent==null,Icon=Icons.Logo,FontFamily=UI.Han
             };
             if(parent!=null)dialog.Owner=parent;
-            var badge=UI.Box(UI.Glyph(risk?UI.Delete:UI.Info,20,risk?(UI.IsGlass?"#AF2541":"#FFA8AA"):UI.Blue),risk?"#19F24671":"#195277D8",13,12);
+            var badge=UI.Box(UI.Glyph(risk?UI.Delete:UI.Info,20,risk?(UI.IsLightPalette?"#AF2541":"#FFA8AA"):UI.Blue),risk?"#19F24671":"#195277D8",13,12);
             var heading=UI.Row(badge,UI.Margin(UI.T(title,19.5,UI.White,true),14));
             var explanation=UI.T(note,14,UI.Ink);explanation.TextWrapping=TextWrapping.Wrap;
             var desc=UI.T(details,12.5,UI.Soft);desc.TextWrapping=TextWrapping.Wrap;

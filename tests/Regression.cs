@@ -21,6 +21,9 @@ namespace Xingyu {
         internal void ShowGroup(int n){effectsTab=n;Rebuild(false);}
         internal object Heading {get{return content.Children[0];}}
         internal string Caption {get{return searchCount==null?"":searchCount.Text;}}
+        internal ScrollViewer NavScrollForTest {get{return navScroll;}}
+        internal ScrollViewer MainScrollForTest {get{return scroller;}}
+        internal StackPanel NavFooterForTest {get{return sidebarFoot;}}
         internal void EndTest(){ReleaseRows();debounce.Stop();}
     }
     partial class Preview {
@@ -47,8 +50,123 @@ namespace Xingyu {
                 }
             }finally{UI.ApplyLook(previous);}
         }
+        static void ThemeMaterialChecks(){
+            var previous=UI.Look;
+            try{
+                var legacy=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
+                legacy.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#72ADFF"};
+                UI.ValidateMaterials(legacy);
+                Check(legacy.ThemeDesignRevision==9&&UI.Material(legacy,0).Glass&&UI.Material(legacy,0).Accent==UI.ThemeDefaultAccents[0]&&legacy.Accent=="#B72F65"&&legacy.GlassOpacity==64&&legacy.Blur==48,
+                    "redesign migration replaces only old non-crystal materials");
+                UI.Material(legacy,0).Accent="#EFBA52";UI.ValidateMaterials(legacy);
+                Check(UI.Material(legacy,0).Accent=="#EFBA52","material migration only runs once");
+                var upgrade=new Prefs{Theme=2,ThemeDesignRevision=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
+                upgrade.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#5DD8F5"};
+                upgrade.ThemeMaterials["1"]=new ThemeMaterial{Glass=false,Accent="#AABBCC",Opacity=91,Blur=13};
+                upgrade.ThemeMaterials["2"]=new ThemeMaterial{Glass=true,Accent="#DCB055",Opacity=95,Blur=11};
+                upgrade.ThemeMaterials["4"]=new ThemeMaterial{Glass=false,Accent="#000000"};
+                upgrade.ThemeMaterials["5"]=new ThemeMaterial{Glass=false,Accent="#000000"};
+                upgrade.ThemeMaterials["7"]=new ThemeMaterial{Glass=false,Accent="#000000"};
+                upgrade.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
+                UI.ValidateMaterials(upgrade);
+                Check(upgrade.ThemeDesignRevision==9&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
+                    UI.Material(upgrade,1).Accent=="#AABBCC"&&UI.Material(upgrade,2).Accent=="#DCB055"&&UI.Material(upgrade,6).Accent=="#9C7744"&&new[]{0,4,5,7}.All(n=>UI.Material(upgrade,n).Accent==UI.ThemeDefaultAccents[n]&&UI.Material(upgrade,n).Glass)&&upgrade.Accent=="#B72F65"&&upgrade.ThemeMaterials.Count==7,
+                    "replace only four retired themes while preserving the four kept themes");
+                var reference=new Prefs{Theme=4,ThemeDesignRevision=4};
+                reference.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#AA33CC",Opacity=80,Blur=12};
+                reference.ThemeMaterials["4"]=new ThemeMaterial{Glass=true,Accent="#1264DC",Opacity=96,Blur=10};
+                reference.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
+                UI.ValidateMaterials(reference);
+                Check(reference.ThemeDesignRevision==9&&UI.Material(reference,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(reference,0).Glass&&UI.Material(reference,0).Opacity==UI.DefaultOpacity[0]&&UI.Material(reference,0).Blur==UI.DefaultBlur[0]&&
+                   UI.Material(reference,4).Accent==UI.ThemeDefaultAccents[4]&&UI.Material(reference,4).Opacity==UI.DefaultOpacity[4]&&UI.Material(reference,4).Blur==UI.DefaultBlur[4]&&UI.Material(reference,6).Accent=="#9C7744",
+                   "retire old hardware theme slots but preserve other customized themes");
+                var pastel=new Prefs{Theme=7,ThemeDesignRevision=5};
+                foreach(int t in new[]{0,1,2,4,5,6,7})pastel.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
+                UI.ValidateMaterials(pastel);
+                Check(pastel.ThemeDesignRevision==9&&pastel.Theme==7&&new[]{0,4,5,7}.All(t=>UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent==UI.ThemeDefaultAccents[t])&&
+                    new[]{1,2,6}.All(t=>!UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent=="#AB12CC"&&UI.Material(pastel,t).Opacity==91&&UI.Material(pastel,t).Blur==7),
+                    "older migration removes retired palettes while preserving unretired themes");
+                var candy=new Prefs{Theme=5,ThemeDesignRevision=6};
+                candy.ThemeMaterials["5"]=new ThemeMaterial{Accent="#9165C8",Opacity=76,Blur=42};
+                candy.ThemeMaterials["1"]=new ThemeMaterial{Accent="#B74478",Opacity=77,Blur=34};
+                UI.ValidateMaterials(candy);
+                Check(candy.ThemeDesignRevision==9&&UI.Material(candy,5).Accent==UI.ThemeDefaultAccents[5]&&UI.Material(candy,5).Opacity==UI.DefaultOpacity[5]&&UI.Material(candy,1).Opacity==77,
+                    "macaron redesign migrates the old default accent and opacity without changing cherry");
+                UI.ApplyLook(candy);
+                Check(UI.B("#0D152A").Color.G>UI.B("#0D152A").Color.R&&UI.B("#192A44").Color.R>UI.B("#192A44").Color.B&&
+                    ((LinearGradientBrush)UI.MacaronCard(0)).GradientStops[1].Color!=((LinearGradientBrush)UI.MacaronCard(3)).GradientStops[1].Color,
+                    "macaron uses independent mint sidebar, warm panel and distinct color cards");
+                var retired=new Prefs{Theme=4,ThemeDesignRevision=7,Accent="#B72F65",GlassOpacity=67,Blur=44};
+                foreach(int t in new[]{0,1,2,4,5,6,7})retired.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
+                UI.ValidateMaterials(retired);
+                Check(retired.ThemeDesignRevision==9&&new[]{0,4}.All(t=>UI.Material(retired,t).Glass&&UI.Material(retired,t).Accent==UI.ThemeDefaultAccents[t])&&
+                    new[]{1,2,5,6,7}.All(t=>UI.Material(retired,t).Accent=="#AB12CC"&&!UI.Material(retired,t).Glass)&&retired.Accent=="#B72F65"&&retired.GlassOpacity==67&&retired.Blur==44,
+                    "coast and silk update replaces only the two former hardware theme slots");
+                var refined=new Prefs{Theme=1,ThemeDesignRevision=8};
+                refined.ThemeMaterials["0"]=new ThemeMaterial{Accent="#F4AFC4",Opacity=88,Blur=35};
+                refined.ThemeMaterials["1"]=new ThemeMaterial{Accent="#B74478",Opacity=78,Blur=34};
+                refined.ThemeMaterials["2"]=new ThemeMaterial{Accent="#AFBCDA",Opacity=92,Blur=15};
+                refined.ThemeMaterials["4"]=new ThemeMaterial{Accent="#6FBDDA",Opacity=89,Blur=31};
+                UI.ValidateMaterials(refined);
+                Check(refined.ThemeDesignRevision==9&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
+                    UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&!UI.ThemeIsLight(2),
+                    "porcelain silk and gold renovation updates only their former defaults; retains custom schemes");
+                refined.Theme=0;UI.ApplyLook(refined);
+                Check(UI.B("#FDFBFC").Color.R>240&&UI.B(UI.White).Color.R<110&&UI.B("#0D152A").Color.G<45,"silk uses ivory content text and a dark red sidebar with light brand");
+                var p=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
+                UI.ApplyLook(p);
+                var frost=new Frost(false,22);
+                Func<byte[]> pixels=delegate{
+                    var img=Paint(frost,420,240);var raw=new byte[420*240*4];img.CopyPixels(raw,420*4,0);return raw;
+                };
+                var crystal=pixels();
+                Check(UI.IsGlass&&UI.HasGlass&&UI.AccentHex=="#B72F65","crystal uses its original independent fields");
+                var variants=new List<byte[]>();var heroFrames=new List<byte[]>();
+                foreach(int i in new[]{0,1,2,4,5,6,7}){
+                    p.Theme=i;var m=UI.Material(p,i);m.Opacity=64;m.Blur=0;UI.ApplyLook(p);
+                    Check(UI.HasGlass&&!UI.IsGlass&&UI.B("#101B30").Color.A==0&&UI.AccentHex==UI.ThemeDefaultAccents[i],
+                        "dark theme "+i+" has transparent base, its own default accent and dark glass");
+                    var low=pixels();m.Opacity=98;UI.ApplyLook(p);var high=pixels();
+                    Func<byte[],long> alpha=a=>a.Where((v,j)=>j%4==3).Sum(x=>(long)x);
+                    Check(alpha(high)>alpha(low)+420L*240*30,"dark theme "+i+" glass opacity changes rendered alpha");
+                    m.Opacity=64;m.Blur=48;UI.ApplyLook(p);var glow=pixels();
+                    Check(!glow.SequenceEqual(low),"dark theme "+i+" soft-light setting changes rendered pixels");
+                    variants.Add(glow);
+                    var hero=Paint(new Horizon(),420,76);var hp=new byte[420*76*4];hero.CopyPixels(hp,420*4,0);heroFrames.Add(hp);
+                    m.Glass=false;UI.ApplyLook(p);
+                    Check(!UI.HasGlass&&frost.Visibility==Visibility.Collapsed&&UI.B("#101B30").Color.A==255,
+                        "dark theme "+i+" can restore opaque original material");
+                    m.Glass=true;m.Accent=i==0?"#E3A655":UI.ThemeDefaultAccents[i];UI.ApplyLook(p);
+                }
+                for(int i=0;i<variants.Count;i++)for(int j=i+1;j<variants.Count;j++){
+                    Check(!variants[i].SequenceEqual(variants[j]),"theme materials "+i+" and "+j+" render distinct pixels");
+                    Check(!heroFrames[i].SequenceEqual(heroFrames[j]),"hero artwork "+i+" and "+j+" render distinct pixels");
+                }
+                var clone=Files.Validate(p.Clone());Check(UI.Material(clone,0).Accent=="#E3A655"&&UI.Material(clone,1).Accent==UI.ThemeDefaultAccents[1]&&
+                    clone.Accent=="#B72F65"&&clone.GlassOpacity==64&&clone.Blur==48,"per-theme accent and material preferences do not modify crystal or other themes");
+                p.Theme=3;UI.ApplyLook(p);Check(pixels().SequenceEqual(crystal),"switching or editing dark material leaves crystal rendering pixel-identical");
+            }finally{UI.ApplyLook(previous);}
+        }
         static void StorageChecks(){
-            SoftLightChecks();
+            SoftLightChecks();ThemeMaterialChecks();
+            var random=new Random(27);var cycle=new Prefs{Theme=3};
+            Check(!BootTheme.Apply(cycle,true,"login1",random)&&cycle.Theme==3,"random theme disabled by default");
+            BootTheme.SetEnabled(cycle,true,"login0");
+            Check(!BootTheme.Apply(cycle,true,"login0",random)&&!BootTheme.Apply(cycle,false,"login1",random),"enabling or ordinary restart in same session does not shuffle");
+            var chosen=new HashSet<int>();
+            for(int bootIndex=1;bootIndex<=8;bootIndex++){
+                int former=cycle.Theme;
+                Check(BootTheme.Apply(cycle,true,"login"+bootIndex,random)&&cycle.Theme!=former&&chosen.Add(cycle.Theme),"new login selects different unvisited theme "+bootIndex);
+                int selected=cycle.Theme;
+                Check(!BootTheme.Apply(cycle,true,"login"+bootIndex,random)&&cycle.Theme==selected,"repeated startup in same login preserves theme "+bootIndex);
+            }
+            int last=cycle.Theme;Check(chosen.Count==UI.Themes.Length&&BootTheme.Apply(cycle,true,"login9",random)&&cycle.Theme!=last,"all eight styles visited per shuffled bag without repeat");
+            var persisted=Files.Validate(cycle.Clone());
+            Check(persisted.RandomThemeOnLogin&&persisted.ThemeLoginKey=="login9"&&persisted.ThemeShuffle.SequenceEqual(cycle.ThemeShuffle)&&persisted.LastLoginTheme==cycle.LastLoginTheme,"startup shuffle persists in preferences");
+            string key=BootTheme.CurrentLoginKey();
+            Check(!String.IsNullOrEmpty(key)&&key==BootTheme.CurrentLoginKey(),"Windows logon identity stable across repeated reads");
+            BootTheme.SetEnabled(cycle,false,"login9");
+            Check(!BootTheme.Apply(cycle,true,"login10",random),"disable startup shuffle keeps selected theme");
             Files.Data=Path.Combine(target,"profile-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Files.Data);
             File.WriteAllText(Files.Config,"{\"Schema\":2,\"Pins\":[\"local-a\"],\"PinsSet\":true,\"Theme\":2,\"Size\":2,\"Gap\":60,\"FutureField\":\"keep\"}");
@@ -214,6 +332,107 @@ namespace Xingyu {
             Check(h.P.Has(Fx.Petals)&&h.P.Has(Fx.Snow),"combine effect switches");
             w.GradeForTest(0);Check(!Motion.Enabled,"disable all via quality control");
             w.GradeForTest(2);Check(h.P.Has(Fx.Snow)&&h.P.Has(Fx.Petals),"restore quality without clearing effect selections");
+            for(int theme=0;theme<UI.Themes.Length;theme++){
+                h.P.Theme=theme;
+                // deliberately customize every theme, then restore just the selected one.
+                h.P.Accent="#B72F65";h.P.GlassOpacity=64;h.P.Blur=48;
+                foreach(int n in new[]{0,1,2,4,5,6,7}){var m=UI.Material(h.P,n);m.Glass=false;m.Accent="#AB42CD";m.Opacity=98;m.Blur=0;}
+                h.P.AudioStyle=2;h.P.GlobalMotionSpeed=60;
+                UI.ApplyLook(h.P);w.Navigate("设置");layout();
+                var expected=h.P.Clone();
+                if(theme==3){expected.Accent="#2562D6";expected.GlassOpacity=82;expected.Blur=24;}
+                else{
+                    var m=UI.Material(expected,theme);m.Glass=true;m.Accent=UI.ThemeDefaultAccents[theme];
+                    m.Opacity=UI.DefaultOpacity[theme];m.Blur=UI.DefaultBlur[theme];
+                }
+                var reset=LogicalTreeHelper.FindLogicalNode(root,"ThemeResetButton") as Button;
+                Check(reset!=null&&reset.IsEnabled,"theme "+theme+" reset button present and enabled even with opaque material");
+                if(reset!=null)reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                layout();
+                Check(Json.Write(h.P)==Json.Write(expected)&&Json.Write(Files.Validate(h.P.Clone()))==Json.Write(Files.Validate(expected.Clone())),
+                    "theme "+theme+" reset restores only its defaults, preserving every other preference");
+                Check(UI.AccentHex==UI.MaterialAccent(expected,theme)&&UI.HasGlass&&
+                    UI.OpacitySetting==UI.DefaultOpacity[theme]&&UI.BlurSetting==UI.DefaultBlur[theme],
+                    "theme "+theme+" reset immediately applies default rendering");
+            }
+            h.P.Theme=5;UI.ApplyLook(h.P);
+            h.P.Categories.AddRange(Enumerable.Range(1,9).Select(n=>"分类"+n));
+            w.Navigate("设置");layout();
+            Check(w.NavScrollForTest.ScrollableHeight<1,"standard ten categories fit in the compact sidebar without a scrollbar");
+            var foot=w.NavFooterForTest.Children.OfType<Button>().ToArray();
+            Check(foot.Length==3&&foot.All(b=>b.ActualHeight>=30)&&foot.Last().ToolTip.ToString()=="设置","fixed footer holds all three accessible actions");
+            h.P.Categories.AddRange(Enumerable.Range(10,25).Select(n=>"分类"+n));
+            w.Navigate("设置");layout();
+            var navBar=w.NavScrollForTest.Template.FindName("PART_VerticalScrollBar",w.NavScrollForTest) as System.Windows.Controls.Primitives.ScrollBar;
+            Console.WriteLine("SIDEBAR scroll="+w.NavScrollForTest.ScrollableHeight+" bar="+(navBar==null?"null":navBar.ActualWidth.ToString())+" style="+(navBar!=null&&navBar.Style==Application.Current.FindResource("NavScrollBar")));
+            Check(w.NavScrollForTest.ScrollableHeight>100&&navBar!=null&&navBar.ActualWidth<=8.5,
+                "additional categories get a slim, usable scrollbar");
+            w.NavScrollForTest.ScrollToBottom();layout();
+            Check(w.NavScrollForTest.VerticalOffset>0&&w.NavFooterForTest.Children.OfType<Button>().Last().IsEnabled,"long sidebar can scroll; footer remains enabled");
+            foreach(int t in new[]{0,1,2,3,4,5,6,7}){
+                h.P.Theme=t;UI.ApplyLook(h.P);
+                var quiet=((SolidColorBrush)Application.Current.Resources["XYNavThumb"]).Color;
+                var hover=((SolidColorBrush)Application.Current.Resources["XYNavHover"]).Color;
+                Check(quiet.A<hover.A&&quiet.R==hover.R&&quiet.G==hover.G&&quiet.B==hover.B,"theme "+t+" sidebar scrollbar follows accent with lower idle contrast");
+            }
+            h.P.Theme=3;UI.ApplyLook(h.P);w.Navigate("设置");layout();
+            var opener=LogicalTreeHelper.FindLogicalNode(root,"CustomColorPickerButton") as Button;
+            Check(opener!=null&&opener.IsEnabled,"custom accent opens visual picker from settings");
+            string before=h.P.Accent;var other=UI.Material(h.P,5).Accent;
+            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            var picker=LogicalTreeHelper.FindLogicalNode(root,"ColorPickerPanel") as ColorPicker;
+            Check(picker!=null&&picker.Valid&&picker.Selected==before,"picker initializes with current theme accent");
+            picker.Hue.ChooseNormalized(.5,0);picker.Plane.ChooseNormalized(.8,.2);
+            Check(picker.Selected!=before&&h.P.Accent==before,"dragging hue and plane updates preview only");
+            picker.HexInput.Text="#BAD";Check(!picker.Valid&&!picker.SaveButton.IsEnabled,"invalid incomplete HEX cannot be saved");
+            picker.HexInput.Text="34aabb";Check(picker.Valid&&picker.Selected=="#34AABB","optional HEX updates picker and normalizes value");
+            picker.CancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.Accent==before&&LogicalTreeHelper.FindLogicalNode(root,"ColorPickerPanel")==null,"cancel leaves original accent untouched");
+            opener=LogicalTreeHelper.FindLogicalNode(root,"CustomColorPickerButton") as Button;
+            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            picker=LogicalTreeHelper.FindLogicalNode(root,"ColorPickerPanel") as ColorPicker;
+            picker.HexInput.Text="#35C1B5";picker.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.Accent=="#35C1B5"&&UI.Material(h.P,5).Accent==other&&UI.AccentHex=="#35C1B5","apply immediately updates only the current theme");
+            foreach(var hex in new[]{"#FFFFFF","#000000","#FF0000","#00FF00","#0000FF","#35C1B5","#CDE0F2"}){
+                var c=UI.Parse(hex);var hsv=ColorPicker.ToHsv(c);Check(ColorPicker.Hsv(hsv[0],hsv[1],hsv[2])==c,"HSV round-trip "+hex);
+            }
+            var hideSwitch=LogicalTreeHelper.FindLogicalNode(root,"HideOnLaunchSwitch") as Button;
+            bool originalHide=h.P.HideOnLaunch;
+            Check(hideSwitch!=null&&hideSwitch.IsEnabled,"auto collapse after app launch switch is easily accessible in settings");
+            hideSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.HideOnLaunch!=originalHide&&h.P.Clone().HideOnLaunch==h.P.HideOnLaunch,"auto collapse switch toggles and preserves preference");
+            hideSwitch=LogicalTreeHelper.FindLogicalNode(root,"HideOnLaunchSwitch") as Button;
+            hideSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.HideOnLaunch==originalHide,"auto collapse switch can restore original choice");
+            var islandSwitch=LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch") as Button;
+            Check(islandSwitch!=null&&!h.P.IslandEnabled,"island switch is present in settings");
+            islandSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.IslandEnabled&&h.Island==null&&h.P.IslandMedia,"demo can toggle island without opening a real window");
+            ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(!h.P.IslandEnabled,"island switch can restore original choice");
+            var startupSwitch=LogicalTreeHelper.FindLogicalNode(root,"StartupRandomThemeSwitch") as Button;
+            int savedTheme=h.P.Theme;
+            Check(startupSwitch!=null&&startupSwitch.IsEnabled,"startup random theme switch exists in settings");
+            startupSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.RandomThemeOnLogin&&h.P.Theme==savedTheme&&!String.IsNullOrEmpty(h.P.ThemeLoginKey),"enable startup shuffle without immediately replacing active look");
+            startupSwitch=LogicalTreeHelper.FindLogicalNode(root,"StartupRandomThemeSwitch") as Button;
+            startupSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(!h.P.RandomThemeOnLogin&&h.P.Theme==savedTheme,"turning off startup shuffle preserves active look");
+            w.Navigate("设置");layout();
+            var mainBar=w.MainScrollForTest.Template.FindName("PART_VerticalScrollBar",w.MainScrollForTest) as System.Windows.Controls.Primitives.ScrollBar;
+            Check(w.MainScrollForTest.ScrollableHeight>100&&mainBar!=null&&mainBar.ActualWidth<=8.5&&mainBar.Style==Application.Current.FindResource("MainScrollBar"),
+                "right settings content uses matching slim scrollbar");
+            var mainThumb=mainBar.Template.FindName("mainDrag",mainBar) as System.Windows.Controls.Primitives.Thumb;
+            var pill=mainThumb==null?null:mainThumb.Template.FindName("pill",mainThumb) as Border;
+            Check(pill!=null&&pill.ActualWidth<=3.5,"main scrollbar idle pill is three DIP wide");
+            w.MainScrollForTest.ScrollToBottom();layout();
+            Check(w.MainScrollForTest.VerticalOffset>100,"main page can scroll to bottom while preserving nav");
+            foreach(int t in new[]{0,1,2,3,4,5,6,7}){
+                h.P.Theme=t;UI.ApplyLook(h.P);
+                var quiet=((SolidColorBrush)Application.Current.Resources["XYMainThumb"]).Color;
+                var hover=((SolidColorBrush)Application.Current.Resources["XYMainHover"]).Color;
+                Check(quiet.A<hover.A&&quiet.R==hover.R&&quiet.G==hover.G&&quiet.B==hover.B,"theme "+t+" main content scrollbar follows accent");
+            }
             w.EndTest();h.Dispose();
         }
         static void DeltaChecks(){
@@ -326,9 +545,40 @@ namespace Xingyu {
                 Check(pixels.All(v=>v==0),"audio strip produces fully transparent pixels when silent");
             }
         }
+        static void ReleaseChecks(){
+            string basePath="https://github.com/SHENGYIDUAN520/XingyuDesk/releases/tag/";
+            Check(ReleaseChecker.StableVersion("v1.10.0")=="1.10.0"&&ReleaseChecker.StableVersion("1.2.3")=="1.2.3"&&
+                ReleaseChecker.Newer("1.10.0","1.2.2")&&!ReleaseChecker.Newer("1.2.2","1.2.2")&&!ReleaseChecker.Newer("1.2.1","1.2.2"),
+                "numeric release versions compare correctly without lexical mistakes");
+            Check(ReleaseChecker.RedirectVersion(basePath+"v1.2.2")=="1.2.2"&&
+                ReleaseChecker.RedirectVersion("/SHENGYIDUAN520/XingyuDesk/releases/tag/v1.2.2")=="1.2.2",
+                "accept only official stable GitHub release redirect");
+            Check(new[]{"https://example.org/SHENGYIDUAN520/XingyuDesk/releases/tag/v9.0.0","http://github.com/SHENGYIDUAN520/XingyuDesk/releases/tag/v9.0.0",
+                "https://github.com/another/repo/releases/tag/v9.0.0",basePath+"v1.2.3-beta",basePath+"v9.0.0?anything=1",
+                "https://github.com@evil.example/SHENGYIDUAN520/XingyuDesk/releases/tag/v9.0.0"}.All(x=>ReleaseChecker.RedirectVersion(x)==""),
+                "reject foreign hosts, repositories, non-HTTPS, prerelease tags and query strings");
+            var now=new DateTime(2026,12,28,6,0,0,DateTimeKind.Utc);
+            Check(ReleaseChecker.Due(0,now,false)&&ReleaseChecker.Due(now.AddDays(-1).Ticks,now,false)&&
+                !ReleaseChecker.Due(now.AddHours(-23).Ticks,now,false),"automatic check is at most once per 24 hours");
+            Check(ReleaseChecker.Due(now.AddSeconds(-10).Ticks,now,true)&&!ReleaseChecker.Due(now.AddSeconds(-9).Ticks,now,true)&&
+                ReleaseChecker.Due(now.AddDays(2).Ticks,now,false),"manual check bounded by cooldown, clock rollback cannot stall checks");
+            var p=Files.Validate(new Prefs{UpdateLatestVersion="http://evil",UpdateNotifiedVersion="v1.2.2",UpdateAttemptUtc=-9,UpdateCheckedUtc=DateTime.MaxValue.Ticks});
+            Check(p.UpdateLatestVersion==""&&p.UpdateNotifiedVersion=="1.2.2"&&p.UpdateAttemptUtc==0&&p.UpdateCheckedUtc==0,
+                "repair malformed update-cache values safely");
+            Check(new Prefs().AutoUpdateCheck&&!new Prefs{AutoUpdateCheck=false}.Clone().AutoUpdateCheck,
+                "automatic update preference is preserved and may be disabled");
+            p.UpdateLatestVersion=Files.Version;
+            Check(ReleaseChecker.Status(p,true).Contains("正在")&&ReleaseChecker.Status(p,false).Contains("已是最新"),
+                "check progress and equal current version statuses");
+            p.UpdateLatestVersion="99.0.0";
+            Check(ReleaseChecker.Status(p,false).Contains("发现更新 v99.0.0"),"new version displayed explicitly");
+            p.UpdateCheckFailed=true;
+            Check(ReleaseChecker.Status(p,false).Contains("检查失败")&&!ReleaseChecker.Status(p,false).Contains("已是最新"),
+                "offline check does not falsely claim latest");
+        }
         static void More(){
             StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();
-            InstanceChecks();LoginChecks();ShelfChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();StoreChecks();WatcherChecks();DeltaChecks();
+            InstanceChecks();LoginChecks();ShelfChecks();IslandChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();ReleaseChecks();StoreChecks();WatcherChecks();DeltaChecks();
         }
     }
 }

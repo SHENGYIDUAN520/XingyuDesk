@@ -21,7 +21,6 @@ namespace Xingyu {
         readonly DispatcherTimer settle;
         readonly WinEventProc onForeground;
         IntPtr foregroundHook;
-        int shellPid;
         bool queued;
         DateTime settleUntil;
         IntPtr hwnd;
@@ -68,7 +67,7 @@ namespace Xingyu {
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;hub.ToggleDock();}};
             check=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(850)};
             check.Tick+=delegate{WatchDesktop();EnsureVisible();};
-            settle=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(33)};
+            settle=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(16)};
             settle.Tick+=delegate{
                 if(!IsVisible||hub.Ending||!hub.P.Dock||!Displays.DesktopActive()||DateTime.UtcNow>=settleUntil){settle.Stop();return;}
                 EnsureVisible();
@@ -81,19 +80,17 @@ namespace Xingyu {
             Closed+=delegate{StopMonitoring();hwnd=IntPtr.Zero;};
         }
         void WatchDesktop(){
-            int pid=Displays.ShellPid;
-            if(pid==shellPid&&foregroundHook!=IntPtr.Zero)return;
-            if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
-            shellPid=pid;
-            // EVENT_SYSTEM_FOREGROUND, Explorer alone, delivered on this UI thread.
-            foregroundHook=pid==0?IntPtr.Zero:SetWinEventHook(3,3,IntPtr.Zero,onForeground,(uint)pid,0,0);
+            if(foregroundHook!=IntPtr.Zero)return;
+            // The process raising EVENT_SYSTEM_FOREGROUND on Win+D is not always
+            // Explorer. Observe only this event and verify the desktop at delivery.
+            foregroundHook=SetWinEventHook(3,3,IntPtr.Zero,onForeground,0,0,0);
         }
         public void StopMonitoring(){
             check.Stop();settle.Stop();
             if(playMotion!=null)playMotion.Clear();
             if(audioStrip!=null)audioStrip.SetActive(false);
             if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
-            foregroundHook=IntPtr.Zero;shellPid=0;
+            foregroundHook=IntPtr.Zero;
         }
         void ForegroundChanged(IntPtr hook,uint kind,IntPtr window,int objectId,int childId,uint thread,uint time){
             if(hook==foregroundHook&&Displays.DesktopActive())QueueRepair();
@@ -106,7 +103,7 @@ namespace Xingyu {
                 if(!IsVisible||!hub.P.Dock||hub.Ending)return;
                 EnsureVisible(true);
                 // Explorer can complete the z-order change after its foreground event.
-                settleUntil=DateTime.UtcNow.AddMilliseconds(900);
+                settleUntil=DateTime.UtcNow.AddMilliseconds(460);
                 settle.Stop();settle.Start();
             }));
         }
@@ -406,6 +403,7 @@ namespace Xingyu {
             }
             playMotion=new DockMotionLayer(()=>hub.P);
             playMotion.Clip=new RectangleGeometry(new Rect(0,0,barWidth,bar),radius,radius);
+            if(UI.HasGlass&&!UI.IsGlass){backing.Background=Brushes.Transparent;backing.Effect=UI.Shadow(18,5,.36);}
             surface.Child=UI.Layers(backing,new Frost(true,radius),glass,row,playMotion);
             surface.CornerRadius=new CornerRadius(radius);
             bottom=Math.Min(16,Math.Max(3,hub.P.Gap));

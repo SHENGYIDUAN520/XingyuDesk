@@ -25,6 +25,8 @@ namespace Xingyu {
         }
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool EnumDisplaySettings(string device,int mode,ref DisplayMode info);
         [DllImport("kernel32.dll")]static extern bool GetSystemPowerStatus(out Power p);
+        [DllImport("wtsapi32.dll",EntryPoint="WTSQuerySessionInformationW")]static extern bool SessionInfo(IntPtr server,int id,int kind,out IntPtr info,out int bytes);
+        [DllImport("wtsapi32.dll")]static extern void WTSFreeMemory(IntPtr info);
         [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
@@ -46,6 +48,21 @@ namespace Xingyu {
         static readonly StringBuilder buf=new StringBuilder(100);
         public static bool PowerSaving {
             get{Power p;return GetSystemPowerStatus(out p)&&(p.Saver==1||p.Line==0&&p.Percent<=15);}
+        }
+        internal static bool? Inactive(int level,int state,int flags){
+            if(level!=1)return null;
+            if(state==4||flags==0)return true; // WTSDisconnected or WTS_SESSIONSTATE_LOCK
+            return state==0&&flags==1?(bool?)false:null;
+        }
+        // A process started while locked will not receive the earlier lock notification.
+        // On x64 the WTSINFOEX level-1 union begins at byte 8. Read only its two flags.
+        public static bool? SessionInactive(){
+            IntPtr p=IntPtr.Zero;int bytes;
+            try{
+                if(IntPtr.Size!=8||!SessionInfo(IntPtr.Zero,-1,25,out p,out bytes)||p==IntPtr.Zero||bytes<20)return null;
+                return Inactive(Marshal.ReadInt32(p),Marshal.ReadInt32(p,12),Marshal.ReadInt32(p,16));
+            }catch{return null;}
+            finally{if(p!=IntPtr.Zero)WTSFreeMemory(p);}
         }
         public static int ShellPid {
             get{uint pid=0;var h=GetShellWindow();if(h!=IntPtr.Zero)GetWindowThreadProcessId(h,out pid);return (int)pid;}
@@ -231,11 +248,12 @@ namespace Xingyu {
         readonly DispatcherTimer check=new DispatcherTimer(DispatcherPriority.Background);
         readonly FramePacer paint=new FramePacer();
         readonly Dispatcher dispatcher;
-        bool down,pointReady,locked,disposed,failed;
+        bool down,pointReady,locked,sleeping,disposed,failed;
         int shell;
         DateTime idle;
         public int EffectiveFps{get;private set;}
         public int EffectiveDensity{get;private set;}
+        public bool IslandBlocked{get;private set;}
         public static bool Allowed(Prefs p,bool fullscreen,bool saving,bool available){
             return available&&!fullscreen&&!saving&&p.EffectsEnabled&&p.Quality>0&&p.MotionLevel==0&&p.FxOpacity>0&&((Fx)p.FxMask&World)!=0;
         }
@@ -245,7 +263,11 @@ namespace Xingyu {
             SystemEvents.UserPreferenceChanged+=Preference;
             SystemEvents.PowerModeChanged+=Power;
             SystemEvents.SessionSwitch+=Session;
-            check.Tick+=delegate{Update();};paint.Tick+=Draw;
+            locked=Displays.SessionInactive()??false;
+            check.Tick+=delegate{
+                if(locked&&!sleeping)locked=Displays.SessionInactive()??locked;
+                Update();
+            };paint.Tick+=Draw;
             check.Interval=TimeSpan.FromSeconds(2);
             check.Start();Configure();
         }
@@ -254,14 +276,22 @@ namespace Xingyu {
         void Preference(object o,UserPreferenceChangedEventArgs e){
             if(e.Category==UserPreferenceCategory.Desktop||e.Category==UserPreferenceCategory.General||e.Category==UserPreferenceCategory.Window)Post(ResetDisplay);
         }
-        void Power(object o,PowerModeChangedEventArgs e){Post(delegate{if(e.Mode==PowerModes.Suspend){locked=true;Pause(true);}else{locked=false;Update();}});}
+        void Power(object o,PowerModeChangedEventArgs e){Post(delegate{
+            if(e.Mode==PowerModes.Suspend){sleeping=true;Pause(true);}
+            else if(e.Mode==PowerModes.Resume)sleeping=false;
+            Update();
+        });}
         void Session(object o,SessionSwitchEventArgs e){
-            Post(delegate{if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.RemoteDisconnect)locked=true;
-                if(e.Reason==SessionSwitchReason.SessionUnlock||e.Reason==SessionSwitchReason.RemoteConnect)locked=false;Update();});
+            Post(delegate{
+                if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.RemoteDisconnect||e.Reason==SessionSwitchReason.ConsoleDisconnect)locked=true;
+                if(e.Reason==SessionSwitchReason.SessionUnlock||e.Reason==SessionSwitchReason.RemoteConnect||e.Reason==SessionSwitchReason.ConsoleConnect)locked=Displays.SessionInactive()??false;
+                Update();
+            });
         }
         void ResetDisplay(){
             Pause(true);
             if(hub.Dock!=null&&hub.P.Dock)hub.Dock.Reposition();
+            if(hub.Island!=null)hub.Island.Reposition();
             if(hub.Window!=null&&hub.Window.IsVisible){hub.Window.FitScreen();hub.Window.RefreshPreviewDisplay();}
             Update();
         }
@@ -286,8 +316,10 @@ namespace Xingyu {
                     shell=pid;Pause(true);hub.ExplorerReady();
                 }
                 var p=hub.P;
-                bool saving=locked||Displays.PowerSaving;
+                bool saving=locked||sleeping||Displays.PowerSaving;
                 bool full=Displays.Fullscreen();
+                IslandBlocked=locked||sleeping||full||pid==0;
+                if(hub.Island!=null)hub.Island.SetOccluded(IslandBlocked);
                 bool pause=full||saving;
                 if(Motion.Suspended!=pause){
                     Motion.Suspended=pause;
@@ -296,7 +328,8 @@ namespace Xingyu {
                 }
                 bool active=Allowed(p,full,saving,!failed&&pid!=0&&Displays.DesktopRoot()!=IntPtr.Zero&&SystemParameters.ClientAreaAnimation);
                 // A zero-delay logon task can run before Explorer owns the desktop.
-                var step=TimeSpan.FromMilliseconds(pid==0?600:(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2?690:8500);
+                bool monitor=p.IslandEnabled||(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2;
+                var step=TimeSpan.FromMilliseconds(pid==0?600:monitor&&!sleeping&&!locked?690:8500);
                 if(check.Interval!=step)check.Interval=step;
                 if(!active){Pause(!p.EffectsEnabled||p.Quality==0||saving||full||DateTime.UtcNow-idle>TimeSpan.FromSeconds(16));return;}
 

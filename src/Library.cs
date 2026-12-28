@@ -23,7 +23,7 @@ namespace Xingyu {
         bool transition;
         readonly DockPanel body;
         readonly StackPanel navigation;
-        readonly ScrollViewer scroller;
+        readonly ScrollViewer scroller,navScroll;
         readonly StackPanel content;
         readonly TextBox query;
         readonly TextBlock prompt,foot,hotkey;
@@ -54,17 +54,19 @@ namespace Xingyu {
             var layout=UI.Columns(201,1,-1);
             stage.Children.Add(new Frost(false,21));
             stage.Children.Add(layout);
-            var side=UI.Rows(78,-1,126);side.Margin=new Thickness(12,0,12,0);
+            var side=UI.Rows(72,-1,112);side.Margin=new Thickness(12,0,11,0);
             var sidebar=UI.Box(side,"#0F192E");sidebar.Background=UI.Gradient("#131F39","#0D152A",82);sidebar.CornerRadius=new CornerRadius(21,0,0,21);
             UI.Place(layout,sidebar);
             UI.Place(layout,UI.Rule(true,"#283652"),1);
-            var brand=UI.Row(Icons.Image(Icons.Logo,36),UI.Margin(UI.T(Files.Brand,19,UI.White,true),11));
+            var brand=UI.Row(Icons.Image(Icons.Logo,36),UI.Margin(UI.T(Files.Brand,19,"#FDFBFC",true),11));
             brand.Margin=new Thickness(12,1,0,0);AllowDrag(brand);
             UI.Place(side,brand);
-            navigation=UI.Col();navigation.Margin=new Thickness(0,1,0,0);
-            var navScroll=UI.Scroll(navigation);navScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+            navigation=UI.Col();navigation.Margin=new Thickness(0,0,4,0);
+            navScroll=UI.Scroll(navigation);navScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+            navScroll.Style=(Style)Application.Current.FindResource("NavScrollViewer");
+            System.Windows.Automation.AutomationProperties.SetName(navScroll,"应用导航和分类");
             UI.Place(side,navScroll,0,1);
-            var bottom=UI.Col(UI.Rule(false,"#263550",5));
+            var bottom=UI.Col(UI.Rule(false,"#263550",4));bottom.Margin=new Thickness(0,0,4,5);
             bottom.Children.Add(NavButton("安装清单",UI.List,-1,UI.Soft));
             bottom.Children.Add(NavButton("设置",UI.Settings,-1,UI.Soft));
             sidebarFoot=bottom;UI.Place(side,bottom,0,2);
@@ -106,6 +108,8 @@ namespace Xingyu {
             UI.Place(top,UI.IconBtn(UI.Close,"收起到系统托盘  ·  Esc",Collapse,34),6);
             content=UI.Col();content.Margin=new Thickness(0,0,10,6);
             scroller=UI.Scroll(content);scroller.Padding=new Thickness(0);
+            scroller.Style=(Style)Application.Current.FindResource("MainScrollViewer");
+            System.Windows.Automation.AutomationProperties.SetName(scroller,"页面内容");
             body=new DockPanel{Margin=new Thickness(27,0,16,0),LastChildFill=true};
             body.Children.Add(scroller);UI.Place(right,body,0,1);
             var bar=UI.Columns(16,-1,0);
@@ -300,19 +304,25 @@ namespace Xingyu {
         UIElement NavButton(string label,string code,int count,string color){
             bool active=page==label&&(page=="安装清单"||!Finding);
             if(label=="设置"&&new[]{"扫描目录","分类管理","已隐藏","启动栏"}.Contains(page)&&!Finding)active=true;
-            var row=UI.Columns(26,-1,0);
-            UI.Place(row,UI.Glyph(code,16.5,active?UI.White:color));
-            var name=UI.T(label,14,active?UI.White:UI.Pale,active);name.Margin=new Thickness(8,0,0,0);
+            var row=UI.Columns(25,-1,0);
+            bool silk=P.Theme==0;
+            UI.Place(row,UI.Glyph(code,16,silk?(active?"#FFF6E8":"#EDC3C5"):active?UI.Blue:color));
+            var name=UI.T(label,14,silk?(active?"#FFF9F0":"#FDE8E0"):active?UI.White:UI.Pale,active);name.Margin=new Thickness(7,0,3,0);
             UI.Place(row,name,1);
-            if(count>=0)UI.Place(row,UI.Num(count.ToString(),13,active?"#DCEDFF":UI.Mute),2);
-            var btn=UI.Btn(row,()=>Navigate(label),null);
-            btn.Padding=new Thickness(9,0,13,0);btn.Height=33;btn.Margin=new Thickness(0,1,0,1);
+            if(count>=0){
+                var number=UI.Num(count.ToString(),12,silk?(active?"#FFF3E4":"#EEC6C8"):active?UI.Blue:UI.Mute,active);
+                number.TextAlignment=TextAlignment.Right;number.MinWidth=22;number.TextTrimming=TextTrimming.None;
+                var badge=UI.Box(number,active?(silk?"#35FFFFFF":"#454EA9FF"):null,7);badge.Padding=new Thickness(5,2,5,2);
+                badge.VerticalAlignment=VerticalAlignment.Center;UI.Place(row,badge,2);
+            }
+            var btn=UI.Btn(row,()=>Navigate(label),count>=0?label+"  ·  "+count+" 项":label);
+            btn.Padding=new Thickness(7,0,6,0);btn.Height=31;btn.Margin=new Thickness(0,1,0,1);
             if(active){
-                btn.Background=UI.Gradient("#365B9B","#253460",6);
-                btn.BorderBrush=UI.B("#4A679F");
-                var rail=UI.Size(UI.Box(null,"#A5EAFF",2),3,17);
+                btn.Background=silk?(Brush)UI.Paint(UI.Parse("#38FFFFFF")):UI.IsLightPalette?UI.Gradient("#253460","#243553",5):UI.Gradient("#365B9B","#253460",6);
+                btn.BorderBrush=silk?UI.Paint(UI.Parse("#79F7D2CA")):UI.B("#4A679F");
+                var rail=UI.Size(UI.Box(null,silk?"#FFE3CF":UI.Blue,2),3,16);
                 rail.HorizontalAlignment=HorizontalAlignment.Left;
-                rail.Margin=new Thickness(-7,0,0,0);
+                rail.Margin=new Thickness(-5,0,0,0);
                 btn.Content=null;btn.Content=UI.Layers(row,rail);
                 if(transition)Motion.Entrance(rail,3,0,230,.68);
             }
@@ -326,14 +336,14 @@ namespace Xingyu {
             navigation.Children.Add(NavButton("游戏库",UI.Game,all.Count(x=>x.Game(P)),UI.Soft));
             navigation.Children.Add(NavButton("我的收藏",UI.Star,all.Count(x=>P.Stars.Contains(x.Id)),UI.Soft));
             navigation.Children.Add(NavButton("最近打开",UI.Clock,-1,UI.Soft));
-            navigation.Children.Add(UI.Margin(UI.Rule(false,"#253752"),7,10,7,4));
-            var label=UI.Columns(-1,28);UI.Place(label,UI.Margin(UI.T("应用分类",11.5,UI.Mute,true),13));UI.Place(label,UI.IconBtn(UI.Plus,"新建分类",delegate{hub.AskGroup(null);},26,UI.Mute),1);
-            navigation.Children.Add(UI.Margin(label,0,2,6,3));
+            navigation.Children.Add(UI.Margin(UI.Rule(false,"#253752"),7,7,7,3));
+            var label=UI.Columns(-1,28);UI.Place(label,UI.Margin(UI.T("应用分类",12,P.Theme==0?"#F0C6C5":UI.Mute,true),12));UI.Place(label,UI.IconBtn(UI.Plus,"新建分类",delegate{hub.AskGroup(null);},26,P.Theme==0?"#F0C6C5":UI.Mute),1);
+            navigation.Children.Add(UI.Margin(label,0,1,3,3));
             foreach(string c in hub.Cats){
                 int n=all.Count(x=>x.Group(P)==c);
                 if(n>0||P.Categories.Contains(c))navigation.Children.Add(NavButton(c,UI.Symbol(c),n,UI.ColorFor(c)));
             }
-            sidebarFoot.Children.Clear();sidebarFoot.Children.Add(UI.Rule(false,"#273750",5));
+            sidebarFoot.Children.Clear();sidebarFoot.Children.Add(UI.Rule(false,"#273750",3));
             sidebarFoot.Children.Add(NavButton("特效中心","\uE790",-1,UI.Blue));
             sidebarFoot.Children.Add(NavButton("安装清单",UI.List,-1,UI.Soft));
             sidebarFoot.Children.Add(NavButton("设置",UI.Settings,-1,UI.Soft));
@@ -440,7 +450,7 @@ namespace Xingyu {
                 UI.Place(inside,UI.Margin(UI.T(label,14,UI.Ink,true),9),1);UI.Place(inside,UI.G(UI.Arrow,12,UI.Mute),2);
                 var b=UI.Btn(inside,()=>hub.Quick(label),label,"#192A45");b.BorderBrush=UI.B("#2B3E5E");b.Padding=new Thickness(13,0,13,0);b.Height=68;
                 Motion.Card(b);UI.Animate(b,icon,1.09);
-                b.Background=UI.Gradient("#1D304F","#16243D",36);
+                b.Background=P.Theme==5?UI.MacaronCard(i):UI.Gradient("#1D304F","#16243D",36);
                 if(transition&&Motion.Full)Motion.Entrance(b,8,68+quick.Children.Count*19,238);
                 quick.Children.Add(UI.Margin(b,5,0,5));
             }

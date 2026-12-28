@@ -63,7 +63,8 @@ if ($Unsigned) {
     $signing='此版本已进行数字签名。可在程序属性的「数字签名」页查看签名信息。'
 }
 # Stage an explicit allowlist. Never archive the repository, preview profiles or user data.
-foreach ($name in 'home.png','games.png','settings.png','effects.png','dock.gif','scenes.gif') {
+$guideAssets=@('home.png','games.png','settings.png','effects.png','dock.gif','scenes.gif','island.png')
+foreach ($name in $guideAssets) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "docs\$name") -Destination $assets
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\Mark.png') -Destination $assets
@@ -81,7 +82,7 @@ $zip=Join-Path $temp $zipName
 $check=Join-Path $temp 'verify'
 [IO.Compression.ZipFile]::ExtractToDirectory($zip,$check,[Text.Encoding]::UTF8)
 $files=Get-ChildItem -LiteralPath $stage -File -Recurse
-if ($files.Count -ne 9 -or @(Get-ChildItem -LiteralPath $check -File -Recurse).Count -ne $files.Count) { throw 'Unexpected package contents.' }
+if ($files.Count -ne ($guideAssets.Count+3) -or @(Get-ChildItem -LiteralPath $check -File -Recurse).Count -ne $files.Count) { throw 'Unexpected package contents.' }
 foreach ($entry in $files) {
     $expanded=Join-Path $check $entry.FullName.Substring($stage.Length+1)
     if ((Get-FileHash -LiteralPath $expanded -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $entry.FullName -Algorithm SHA256).Hash) {

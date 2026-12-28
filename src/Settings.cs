@@ -45,7 +45,13 @@ namespace Xingyu {
                 if(panel.Children.Count>0)panel.Children.Add(UI.Margin(UI.Rule(false,"#293C59"),18,0,18));
                 panel.Children.Add(r);
             }
-            return UI.Box(panel,"#192A44",13,0,"#304260");
+            var surface=UI.Box(panel,"#192A44",13,0,"#304260");
+            if(P.Theme==5){
+                surface.Background=new LinearGradientBrush(new GradientStopCollection{
+                    new GradientStop(UI.Parse("#E9E6F9FF"),0),new GradientStop(UI.Parse("#EAF1FFED"),.40),
+                    new GradientStop(UI.Parse("#F0FFF6DB"),.72),new GradientStop(UI.Parse("#EAFDE5DF"),1)},12);
+            }
+            return surface;
         }
         void Pins(){
             var pins=hub.Pins;
@@ -165,9 +171,57 @@ namespace Xingyu {
                 "普通启动使用启动文件夹，优先启动使用高优先级登录任务";
             return SettingRow("\uE945","登录时启动",note,pick);
         }
+        TextBlock releaseState;
+        Button releaseCheck;
+        internal void RefreshReleaseStatus(){
+            if(page!="设置"||releaseState==null||releaseCheck==null)return;
+            bool busy=hub.Updates!=null&&hub.Updates.Busy;
+            releaseState.Text=ReleaseChecker.Status(P,busy);
+            releaseState.ToolTip=releaseState.Text;
+            releaseCheck.IsEnabled=!busy&&!hub.Demo;
+        }
+        void ReleaseSettings(){
+            Section("版本与更新",null,16,8);
+            releaseState=UI.T(ReleaseChecker.Status(P,hub.Updates!=null&&hub.Updates.Busy),12,UI.Soft);
+            releaseState.TextWrapping=TextWrapping.Wrap;
+            releaseCheck=UI.LabelBtn(UI.Refresh,"立即检查",delegate{if(hub.Updates!=null)hub.Updates.Check(true);});
+            releaseCheck.IsEnabled=!hub.Demo&&(hub.Updates==null||!hub.Updates.Busy);
+            var actions=UI.Row(releaseCheck,UI.Margin(UI.LabelBtn(UI.External,"查看发布",hub.OpenReleasePage),7));
+            var row=UI.Rows(35);row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            UI.Place(row,releaseState);UI.Place(row,actions,1);
+            content.Children.Add(GroupPanel(
+                SettingRow(UI.Refresh,"自动检查更新","启动后后台查询；每24小时最多自动查询一次",Switch(P.AutoUpdateCheck,"自动检查更新",delegate{
+                    P.AutoUpdateCheck=!P.AutoUpdateCheck;hub.Save();Rebuild(true);if(P.AutoUpdateCheck&&hub.Updates!=null)hub.Updates.Check(false);
+                })),
+                SettingRow(UI.Info,"当前版本","v"+Files.Version+" · 不自动下载或安装",UI.Tag("GitHub 正式发布",UI.Blue)),
+                row));
+        }
+        void IslandSettings(){
+            Section("灵动岛",null,15,8);
+            var toggle=Switch(P.IslandEnabled,"显示灵动岛",hub.ToggleIsland);
+            toggle.Name="IslandSwitch";
+            var side=UI.Row();
+            var labels=new[]{"居中","左侧","右侧"};
+            for(int i=0;i<labels.Length;i++){
+                int pick=i;
+                side.Children.Add(Filter(labels[i],P.IslandSide==i,delegate{P.IslandSide=pick;hub.Changed(null);}));
+            }
+            content.Children.Add(GroupPanel(
+                SettingRow(UI.Clock,"显示灵动岛","时间、CPU 与内存 · 悬停展开，右键暂隐 10 秒，全屏自动隐藏",toggle),
+                P.IslandEnabled?SettingRow("\uE8D6","智能切换媒体","播放时显示曲名、封面和控制键，暂停时回到时钟",
+                    Switch(P.IslandMedia,"智能切换媒体",delegate{P.IslandMedia=!P.IslandMedia;hub.Changed(null); })):null,
+                P.IslandEnabled?SettingRow(UI.Desktop,"顶部位置","跟随启动栏所选显示器",side):null));
+        }
         void Settings(){
             TitleLine("设置",Files.Brand+"   "+Files.Version+"    ·    仅在本机保存应用列表与偏好");
+            var hide=Switch(P.HideOnLaunch,"启动应用后自动收起",delegate{P.HideOnLaunch=!P.HideOnLaunch;hub.Save();Rebuild(true);});
+            hide.Name="HideOnLaunchSwitch";
+            content.Children.Add(UI.Margin(GroupPanel(SettingRow(UI.Launch,"启动应用后自动收起",
+                P.HideOnLaunch?"已开启 · 启动成功后收起应用库，启动栏与后台继续运行":"已关闭 · 启动应用后保留应用库窗口",hide)),0,0,0,12));
             Appearance();
+            IslandSettings();
+            ReleaseSettings();
             if(hub.LastWarning!="")content.Children.Add(UI.Margin(UI.T(hub.LastWarning,12,UI.Yellow),2,9));
             Section("桌面与启动",null,15,8);
             content.Children.Add(GroupPanel(
@@ -179,8 +233,7 @@ namespace Xingyu {
                 LoginSetting(),
                 SettingRow("\uE765","全局快捷键",P.HotKey?hub.Hotkey==""?"快捷键被其他程序占用":hub.Hotkey+"    打开或收起应用库":"已关闭",Switch(P.HotKey,"切换快捷键",delegate{
                     P.HotKey=!P.HotKey;hub.Register();hub.Changed(null);
-                })),
-                SettingRow(UI.Launch,"打开应用后收起窗口","启动栏会留在桌面上",Switch(P.HideOnLaunch,"打开应用后收起",delegate{P.HideOnLaunch=!P.HideOnLaunch;hub.Changed(null);}))
+                }))
             ));
             Section("应用与游戏",null,20,8);
             content.Children.Add(GroupPanel(

@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -50,11 +50,25 @@ namespace Xingyu {
         public int ScanMs;
         public bool StoreRead;
     }
+    public class ThemeMaterial {
+        public bool Glass=true;
+        public int Opacity=86,Blur=30;
+        public string Accent="";
+    }
     public class Prefs {
+        // Crystal keeps its original fields; the dark themes each own their glass settings.
+        public Dictionary<string,ThemeMaterial> ThemeMaterials=new Dictionary<string,ThemeMaterial>();
+        public int ThemeDesignRevision;
         public int Schema=3;
         // Missing fields in old settings deserialize to the classic night theme and full motion.
         public int Theme=0, MotionLevel=0, GlassOpacity=82, Blur=24, Quality=2;
         public int GlobalMotionStyle=1, GlobalMotionSpeed=100;
+        public bool AppLaunchAnimation=true;
+        public int AppLaunchStyle=3;
+        public bool RandomThemeOnLogin=false;
+        public string ThemeLoginKey="";
+        public List<int> ThemeShuffle=new List<int>();
+        public int LastLoginTheme=-1;
         public string Accent="#2562D6", ParticleColor="#98DFFF";
         public bool EffectsEnabled=false;
         public int Density=52, Speed=55, FxOpacity=73;
@@ -68,6 +82,11 @@ namespace Xingyu {
         }
         public bool PinsSet=false, Dock=true, AutoSync=true, HideOnLaunch=true, CleanDesktop=false, HotKey=true, StartedClean=false;
         public bool DockLabels=true, AudioBars=false, AudioCycle=true;
+        public bool IslandEnabled=false, IslandMedia=true;
+        public int IslandSide=0;
+        public bool AutoUpdateCheck=true, UpdateCheckFailed=false;
+        public long UpdateAttemptUtc,UpdateCheckedUtc;
+        public string UpdateLatestVersion="",UpdateNotifiedVersion="";
         public int AudioStyle=0, AudioHeight=56, AudioWidth=96, AudioSensitivity=100;
         public int DockPlayStyle=4, DockPlayStrength=88;
         public int Size=1, Gap=18;
@@ -102,7 +121,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.2.2";
+        public const string Brand="星屿桌面", Version="1.2.3";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

@@ -127,7 +127,7 @@ namespace Xingyu {
             page("设置","settings");
             page("特效中心","effects");
             foreach(var name in new[]{"启动栏","安装清单","分类管理","扫描目录","已隐藏"})page(name,"layout-"+name);
-            foreach(int index in new[]{1,2,0}){
+            foreach(int index in new[]{1,2,0,4,5,6,7}){
                 h.P.Theme=index;UI.ApplyLook(h.P);
                 page("首页","look-"+index);
                 Check(UI.Theme==index&&UI.B(UI.Blue).Color==UI.Tint(UI.Blue,index),"live theme "+index);
@@ -147,6 +147,20 @@ namespace Xingyu {
             if(render){Frames(dock,view);Showcase.Export(target);}
             h.Dispose();
         }
+        static void ThemePreview(){
+            render=true;Directory.CreateDirectory(target);
+            var h=new Hub(true);Populate(h);h.P.MotionLevel=2;
+            var window=new Library(h);h.Window=window;var root=(FrameworkElement)window.Content;window.Content=null;
+            for(int i=0;i<UI.Themes.Length;i++){
+                h.P.Theme=i;UI.ApplyLook(h.P);window.Navigate("设置");window.ExampleClock();
+                var backdrop=UI.Layers(root);backdrop.Background=new LinearGradientBrush(Color.FromRgb(249,205,201),Color.FromRgb(126,164,201),48);
+                Save(Paint(backdrop,window.Width,window.Height),"material-theme-"+i);
+                backdrop.Children.Remove(root);
+                window.Navigate("首页");window.ExampleClock();var home=UI.Layers(root);home.Background=new LinearGradientBrush(Color.FromRgb(249,205,201),Color.FromRgb(126,164,201),48);
+                Save(Paint(home,window.Width,window.Height),"material-home-"+i);home.Children.Remove(root);
+            }
+            h.Dispose();Console.WriteLine("Synthetic theme previews written.");
+        }
         static void Frames(Shelf dock,FrameworkElement view){
             string frames=Path.Combine(target,"frames");Directory.CreateDirectory(frames);
             double w=dock.Width+52,h=dock.Height+56;
@@ -165,6 +179,7 @@ namespace Xingyu {
         [STAThread]public static int Main(string[] args){
             try{
                 if(args.Length>=2&&args[0]=="signal-test")return SendTestCommand(args);
+                if(args.Contains("release-probe")){Console.WriteLine("Official latest stable tag: "+ReleaseChecker.QueryLatest());return 0;}
                 if(args.Contains("audio-probe")){
                     Files.Data=Path.Combine(target,"audio-probe-"+Guid.NewGuid().ToString("N"));
                     using(var feed=new AudioSpectrum()){
@@ -179,7 +194,9 @@ namespace Xingyu {
                 if(render)Directory.CreateDirectory(target);
                 Files.Data=Path.Combine(target,"isolated-"+Guid.NewGuid().ToString("N"));
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-                UI.Start();if(args.Contains("global-motion-probe")){GlobalMotionProbe();app.Shutdown();return 0;} if(args.Contains("menu-target")){MenuTarget();return 0;} if(args.Contains("menu-cross-probe")){MenuCrossProbe();app.Shutdown();return 0;} if(args.Contains("menu-probe")){MenuProbe();app.Shutdown();return 0;} Check(!((Style)app.TryFindResource(typeof(ContextMenu))).Setters.OfType<Setter>().First(s=>s.Property==ContextMenu.StaysOpenProperty).Value.Equals(true),"context menu outside click style");Inspect();Console.WriteLine("Original suite: "+tests+" passed.");More();
+                if(args.Contains("island-probe")){UI.Start();IslandNativeChecks();app.Shutdown();return 0;}
+                if(args.Contains("island-preview")){UI.Start();render=true;Directory.CreateDirectory(target);IslandChecks();app.Shutdown();return 0;}
+                UI.Start();if(args.Contains("launch-cue-probe")){LaunchCueProbe();app.Shutdown();return 0;}if(args.Contains("theme-preview")){ThemePreview();app.Shutdown();return 0;} if(args.Contains("global-motion-probe")){GlobalMotionProbe();app.Shutdown();return 0;} if(args.Contains("menu-target")){MenuTarget();return 0;} if(args.Contains("menu-cross-probe")){MenuCrossProbe();app.Shutdown();return 0;} if(args.Contains("menu-probe")){MenuProbe();app.Shutdown();return 0;} Check(!((Style)app.TryFindResource(typeof(ContextMenu))).Setters.OfType<Setter>().First(s=>s.Property==ContextMenu.StaysOpenProperty).Value.Equals(true),"context menu outside click style");Inspect();Console.WriteLine("Original suite: "+tests+" passed.");More();
                 Console.WriteLine("Passed "+tests+" checks.");app.Shutdown();return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         }
