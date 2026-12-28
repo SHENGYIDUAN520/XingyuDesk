@@ -73,10 +73,24 @@ namespace Xingyu {
             });
             var panel=GroupPanel(
                 SettingRow(UI.Desktop,"显示底部启动栏","仅放在桌面层，其他窗口可正常覆盖",Switch(P.Dock,"显示或收起启动栏",hub.ToggleDock)),
+                SettingRow(UI.Apps,"显示文字标签","控制应用库与游戏的文字，关闭后保留图标与悬停提示",Switch(P.DockLabels,"显示启动栏文字",delegate{P.DockLabels=!P.DockLabels;hub.Changed(null);})),
+                SettingRow("\uE189","音频律动条","播放声音时在启动栏上方显示 48 段频谱；静音自动隐藏，仅本地处理",Switch(P.AudioBars,"显示音频律动条",delegate{P.AudioBars=!P.AudioBars;hub.Changed(null);})),
                 SettingRow(UI.Desktop,"显示器","自动避让任务栏，断开外接屏后回到主屏幕",monitor),
                 SettingRow(UI.Apps,"图标大小","调整整条启动栏的尺寸",options),
                 SettingRow(UI.Sort,"底部间距","设置启动栏与任务栏之间的间距",gap));
             content.Children.Add(panel);
+            if(P.AudioBars){
+                var styles=UI.Row();
+                foreach(int i in new[]{0,1,2}){
+                    int n=i;styles.Children.Add(Filter(new[]{"晶透","镜像","彩虹"}[n],P.AudioStyle==n,delegate{P.AudioStyle=n;hub.Changed(null);}));
+                }
+                content.Children.Add(UI.Margin(GroupPanel(
+                    SettingRow("\uE189","律动条样式","晶透峰值、镜像波纹或彩虹渐变",styles),
+                    SettingRow("\uE790","循环变色","播放时沿频谱流动渐变，静音时自动停住",Switch(P.AudioCycle,"循环变色",delegate{P.AudioCycle=!P.AudioCycle;hub.Changed(null);})),
+                    SettingRow(UI.Apps,"律动条高度","自动留出空间，不遮挡启动栏图标",RangeControl("律动条高度",P.AudioHeight,18,80,v=>{P.AudioHeight=v;QueueLook();}," px")),
+                    SettingRow(UI.Sort,"律动条宽度","相对于玻璃启动栏的宽度",RangeControl("律动条宽度",P.AudioWidth,35,100,v=>{P.AudioWidth=v;QueueLook();})),
+                    SettingRow(UI.Refresh,"律动灵敏度","放大或减弱频谱反应",RangeControl("律动灵敏度",P.AudioSensitivity,50,200,v=>{P.AudioSensitivity=v;QueueLook();}))),0,12,0,0));
+            }
             Button pick=null;
             pick=UI.LabelBtn(UI.Plus,"添加到启动栏",delegate{
                 var m=new ContextMenu();
@@ -111,8 +125,34 @@ namespace Xingyu {
             }
             content.Children.Add(GroupPanel(rows.ToArray()));
         }
+        UIElement LoginSetting(){
+            LoginMode current=hub.Demo?LoginMode.Normal:Startup.Mode;
+            string[] labels={"关闭","普通启动","优先启动"};
+            Button pick=null;
+            pick=UI.LabelBtn(UI.Down,labels[(int)current],delegate{
+                if(hub.Demo)return;
+                var menu=new ContextMenu();
+                foreach(LoginMode choice in Enum.GetValues(typeof(LoginMode))){
+                    LoginMode mode=choice;
+                    menu.Items.Add(UI.Item(labels[(int)mode],mode==current?UI.Check:null,delegate{
+                        try{
+                            Startup.SetMode(mode);Rebuild(true);
+                            if(!LoginTask.SetProcessPriority(mode==LoginMode.Priority))
+                                Toast("已保存启动方式，当前进程优先级未能切换");
+                        }
+                        catch(Exception ex){
+                            Files.Log("登录时启动",ex);Rebuild(true);
+                            Toast(ex is IOException?ex.Message:"启动项未能切换，请检查 Windows 任务计划程序和启动应用");
+                        }
+                    }));
+                }
+                UI.Open(menu,pick);
+            });
+            string note=current==LoginMode.Priority?"当前用户登录时立即启动，主程序保持高优先级":
+                "普通启动使用启动文件夹，优先启动使用高优先级登录任务";
+            return SettingRow("\uE945","登录时启动",note,pick);
+        }
         void Settings(){
-            bool auto=hub.Demo||Startup.Enabled;
             TitleLine("设置",Files.Brand+"   "+Files.Version+"    ·    仅在本机保存应用列表与偏好");
             Appearance();
             if(hub.LastWarning!="")content.Children.Add(UI.Margin(UI.T(hub.LastWarning,12,UI.Yellow),2,9));
@@ -123,11 +163,7 @@ namespace Xingyu {
                     hub.ToggleDesktop();
                 })),
                 SettingRow(UI.Pin,"底部启动栏",(P.Dock?"已开启":"已收起")+"    ·    固定、排序、调节大小与间距",SmallLink("管理启动栏",()=>Navigate("启动栏"))),
-                SettingRow("\uE945","登录时启动","登录 Windows 后在后台同步，无需手动打开",Switch(auto,"切换登录时启动",delegate{
-                    if(hub.Demo)return;
-                    try{Startup.Enable(!auto);Rebuild(true);if(!auto&&!Startup.Enabled)hub.Quick("启动应用");}
-                    catch(Exception ex){Files.Log("登录时启动",ex);Toast("启动项未能修改，请检查 Windows 启动应用设置");}
-                })),
+                LoginSetting(),
                 SettingRow("\uE765","全局快捷键",P.HotKey?hub.Hotkey==""?"快捷键被其他程序占用":hub.Hotkey+"    打开或收起应用库":"已关闭",Switch(P.HotKey,"切换快捷键",delegate{
                     P.HotKey=!P.HotKey;hub.Register();hub.Changed(null);
                 })),

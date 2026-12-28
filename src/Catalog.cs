@@ -27,8 +27,13 @@ namespace Xingyu {
         static readonly string UserDir=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         static readonly string EpicPath=Path.Combine(Common,@"Epic\EpicGamesLauncher\Data\Manifests");
         readonly bool isolated;
+        readonly Func<object> storeShell;
+        readonly Func<string,bool> familyRemoved;
         internal bool FullScan {get;private set;}
-        public Catalog(Prefs p,bool isolatedSources=false){prefs=p;isolated=isolatedSources;}
+        public Catalog(Prefs p,bool isolatedSources=false,Func<object> storeShell=null,Func<string,bool> familyRemoved=null){
+            prefs=p;isolated=isolatedSources;this.storeShell=storeShell;
+            this.familyRemoved=familyRemoved??FamilyRemoved;
+        }
         static bool Is(string s,string rx){return Groups.Match(s,rx);}
         static string FileName(string f){return Path.GetFileNameWithoutExtension(f);}
         static bool Same(string a,string b){return string.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
@@ -51,7 +56,7 @@ namespace Xingyu {
             string n=Path.GetFileName(dir);
             return Is(n,@"^(\.|__|_commonredist|redist|redists|redistributables|installers?|support|prereq.*|downloads?|downloading|uninst.*|common_apps|directx|vcredist.*|dxsetup|vc_redist.*|cache|temp|logs?|backup|saves?|saved|screenshots?|videos?|movies?|audio|sound|sounds|music|demos?|docs?|manual|mods?|patch(es)?|plugins?|resources?|tools?|assets?|locale[s]?|localization|languages?|crash.*|unity.*|anticheat.*|battl[e]?ye|easyanticheat.*|engine|node_modules|data|userdata|user data|webview.*|cef|packages?|dependencies|webcache|installer2|补丁|安装包|更新包|存档|运行库|游戏运行库|资源|联机补丁|汉化补丁|驱动|公共组件|修改器|截图|攻略|卸载|sdk|shared|steamapps|steamworks shared|workshop|manifest[s]?|backups|launcherdata|common files|windowsapps|system volume information|microsoft.net|internet explorer|reference assemblies)$|_Data$|\b(uninstall|redist|runtime|sdk|anti.cheat)\b|补丁|^\$");
         }
-        public Snapshot Run() {
+        public Snapshot Run(Snapshot previous=null) {
             if(isolated)throw new InvalidOperationException("示例模式不访问系统应用目录");
             FullScan=true;
             var timer=Stopwatch.StartNew();
@@ -64,7 +69,8 @@ namespace Xingyu {
                 Check("Epic",Epic);
                 Check("GOG",Gog);
                 Check("快捷方式",Shortcuts);
-                Check("商店应用",ModernApps);
+                ModernApps(previous);
+                Check("Windows 工具",WindowsTools);
                 Check("已注册应用",Registered);
                 Check("自选入口",Manual);
                 foreach(string root in data.GameRoots.ToArray())Check("游戏目录 "+root,delegate{GameDirectory(root);});
@@ -371,20 +377,69 @@ namespace Xingyu {
             }catch{}finally{Files.Release((object)obj);}
         }
         public static bool AppId(string s) {return Is(s,@"^[a-z0-9.\-_]{2,200}![a-z0-9.\-_]{1,150}$");}
-        void ModernApps() {
-            dynamic shell=null,ns=null,items=null;
-            int count=0;
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern int GetPackagesByPackageFamily(string family,ref uint count,IntPtr names,ref uint length,IntPtr buffer);
+        bool FamilyRemoved(string family){
+            if(isolated)return false;
+            // A size probe only. A nonzero count or an error cannot confirm removal.
+            uint count=0,length=0;
+            return GetPackagesByPackageFamily(family,ref count,IntPtr.Zero,ref length,IntPtr.Zero)==0&&count==0;
+        }
+        bool ConfirmEmptyStore(Snapshot previous){
+            // At logon AppsFolder can already show Win32 shortcuts while the user's
+            // packages are still loading. Cross-check before accepting a complete wipe.
+            var ids=previous.Entries.Where(e=>e.Id.StartsWith("store:",StringComparison.OrdinalIgnoreCase)).Select(e=>e.Link)
+                .Concat(previous.Installed.Where(p=>p.Kind=="商店应用").Select(p=>p.Key));
+            return ids.Select(id=>AppId(id)?id.Split('!')[0]:"").Distinct(StringComparer.OrdinalIgnoreCase)
+                .All(family=>family!=""&&familyRemoved(family));
+        }
+        // A failed or interrupted AppsFolder query is not an uninstall. Commit the two
+        // lists together, and keep using the previous records across repeated failures.
+        void ModernApps(Snapshot previous) {
+            var entries=new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
+            var packages=new List<Package>();
             try{
-                shell=Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-                ns=shell.NameSpace("shell:AppsFolder"); if(ns==null)return;
-                items=ns.Items();int size=(int)items.Count;
+                ReadStore(entries,packages);
+                if(entries.Count==0&&previous!=null&&!ConfirmEmptyStore(previous))
+                    throw new InvalidOperationException("AppsFolder 尚未列出已安装的商店应用");
+                data.StoreRead=true;
+            }catch(Exception ex){
+                data.StoreRead=false;
+                entries.Clear();packages.Clear();
+                if(previous!=null){
+                    foreach(var e in previous.Entries)
+                        if(e.Id.StartsWith("store:",StringComparison.OrdinalIgnoreCase))entries[e.Id]=e.Copy();
+                    packages.AddRange(previous.Installed.Where(p=>p.Kind=="商店应用"));
+                }
+                Unique(data.Issues,entries.Count+packages.Count>0?"商店暂时未响应，已保留上次结果":"商店应用暂时无法读取");
+                Files.Log("商店应用",ex);
+            }
+            foreach(var item in entries)found[item.Key]=item.Value;
+            data.Installed.AddRange(packages);
+        }
+        void ReadStore(Dictionary<string,Entry> entries,List<Package> packages) {
+            dynamic shell=null,ns=null,items=null;
+            var names=new HashSet<string>(found.Values.Select(a=>a.Name),StringComparer.OrdinalIgnoreCase);
+            try{
+                shell=storeShell==null?Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")):storeShell();
+                ns=shell.NameSpace("shell:AppsFolder");
+                if(ns==null)throw new InvalidOperationException("无法访问 AppsFolder");
+                items=ns.Items();
+                int size=items==null?0:(int)items.Count;
+                if(size<=0)throw new InvalidOperationException("AppsFolder 尚未就绪");
                 for(int i=0;i<size;i++) {
                     dynamic item=null;
                     try{
-                        item=items.Item(i);string id=(string)item.Path??"",name=(string)item.Name??"";
-                        if(!AppId(id)||BadName(name))continue;
+                        item=items.Item(i);
+                        string id=item==null?null:(string)item.Path;
+                        if(String.IsNullOrWhiteSpace(id))throw new InvalidOperationException("AppsFolder 条目读取不完整");
+                        if(!AppId(id))continue;
+                        string name=(string)item.Name;
+                        if(String.IsNullOrWhiteSpace(name))throw new InvalidOperationException("商店应用名称读取不完整");
+                        if(BadName(name))continue;
                         if(Is(id,@"!Skydive$|!ClickToDoApp$|!WebExperienceHost$|!PAD.Troubleshooter$|^microsoft\.getstarted|^microsoft\.windowsfeedbackhub|^microsoft\.gethelp_|^microsoftwindows\.client\.cbs_|^microsoft\.windowsstore\.purchaseapp|^microsoft\.sechealthui_|^microsoft\.windows\.contentdeliverymanager_|^microsoft\.xboxidentity|^microsoft\.xboxgamecallable"))continue;
-                        if(found.Values.Any(a=>Same(a.Name,name)))continue;
+                        string uid="store:"+id.ToLowerInvariant();
+                        if(entries.ContainsKey(uid)||!names.Add(name))continue;
                         string folder="";
                         try {folder=Convert.ToString(item.ExtendedProperty("System.AppUserModel.PackageInstallPath"))??"";}catch{}
                         bool game=Is(id,@"solitaire|\.minecraft|\.casualgames|\.candycrush|roblox|forza|\.ageofempires|\.halo|\.asphalt|\.gameloft.*game|\.mahjong|\.sudoku|\.chess|\.disney.*game|\.games\.|xboxgames\.")||IsGamePath(folder)||(!String.IsNullOrEmpty(folder)&&File.Exists(Path.Combine(folder,"MicrosoftGame.config")));
@@ -393,8 +448,7 @@ namespace Xingyu {
                         if(Is(id,"windowsnotepad|windowscalculator|screenSketch|microsoft.paint|microsoft.todos|microsoft.photos|OpenAI.Codex"))group=Groups.Work;
                         if(Is(id,"windowsTerminal"))group=Groups.Development;
                         if(Is(id,"windowsSoundRecorder|ZuneMusic|ZuneVideo"))group=Groups.Media;
-                        string uid="store:"+id.ToLowerInvariant();
-                        found[uid]=new Entry{Id=uid,Name=name,Source="Microsoft Store",Category=group,Platform=group==Groups.Game?"商店":"",Link=id,Icon=@"shell:AppsFolder\"+id,Alias=TextKey.Alias(name)+" "+id.Split('_')[0],Date=GoodDir(folder)?Files.Birth(folder):0};
+                        entries[uid]=new Entry{Id=uid,Name=name,Source="Microsoft Store",Category=group,Platform=group==Groups.Game?"商店":"",Link=id,Icon=@"shell:AppsFolder\"+id,Alias=TextKey.Alias(name)+" "+id.Split('_')[0],Date=GoodDir(folder)?Files.Birth(folder):0};
                         string ver="";
                         if(!String.IsNullOrEmpty(folder)){var split=Path.GetFileName(folder).Split('_');if(split.Length>1)ver=split[1];}
                         string publisher=id.Split('_')[0].Split('.')[0];
@@ -403,14 +457,15 @@ namespace Xingyu {
                         else if(Is(id,@"^AppUp\.Intel"))publisher="Intel";
                         else if(Is(id,@"^NVIDIACorp"))publisher="NVIDIA";
                         else if(Is(publisher,@"^\d|^[a-f0-9]{6,}$"))publisher="";
-                        data.Installed.Add(new Package{Name=name,Version=ver,Kind="商店应用",Key=id,Publisher=publisher,Folder=""});
-                        count++;
-                    }catch{}finally{Files.Release((object)item);}
+                        packages.Add(new Package{Name=name,Version=ver,Kind="商店应用",Key=id,Publisher=publisher,Folder=""});
+                    }finally{Files.Release((object)item);}
                 }
-                data.StoreRead=count>0;
+                if((int)items.Count!=size)throw new InvalidOperationException("读取期间 AppsFolder 已变化");
             }finally{
                 Files.Release((object)items);Files.Release((object)ns);Files.Release((object)shell);
             }
+        }
+        void WindowsTools(){
             foreach(string name in new[]{"explorer.exe",@"System32\control.exe",@"System32\Taskmgr.exe",@"System32\mstsc.exe"}){
                 string f=Path.Combine(Win,name);
                 string title=Is(name,"explorer")?"文件资源管理器":Is(name,"control")?"控制面板":Is(name,"taskmgr")?"任务管理器":"远程桌面连接";

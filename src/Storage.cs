@@ -30,8 +30,11 @@ namespace Xingyu {
             p.Strengths=p.Strengths??new Dictionary<string,int>();
             p.Theme=p.Schema<2?3:Limit(p.Theme,0,3);
             p.MotionLevel=Limit(p.MotionLevel,0,2);p.Size=Limit(p.Size,0,2);p.Gap=Limit(p.Gap,3,160);
-            p.Quality=Limit(p.Quality,0,3);
+            // Do not opt into high refresh when repairing a corrupt setting.
+            if(p.Quality!=EffectField.HighRefresh)p.Quality=Limit(p.Quality,0,3);
             p.GlassOpacity=Limit(p.GlassOpacity,64,98);p.Blur=Limit(p.Blur,0,48);
+            p.AudioStyle=Limit(p.AudioStyle,0,2);p.AudioHeight=Limit(p.AudioHeight,18,80);
+            p.AudioWidth=Limit(p.AudioWidth,35,100);p.AudioSensitivity=Limit(p.AudioSensitivity,50,200);
             p.Accent=UI.Hex(p.Accent,"#2562D6");p.ParticleColor=UI.Hex(p.ParticleColor,"#98DFFF");
             p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
             p.FxMask&=8191;

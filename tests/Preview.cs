@@ -164,6 +164,17 @@ namespace Xingyu {
         }
         [STAThread]public static int Main(string[] args){
             try{
+                if(args.Length>=2&&args[0]=="signal-test")return SendTestCommand(args);
+                if(args.Contains("audio-probe")){
+                    Files.Data=Path.Combine(target,"audio-probe-"+Guid.NewGuid().ToString("N"));
+                    using(var feed=new AudioSpectrum()){
+                        var sw=System.Diagnostics.Stopwatch.StartNew();
+                        while(!feed.Connected&&sw.ElapsedMilliseconds<5000)System.Threading.Thread.Sleep(50);
+                        bool connected=feed.Connected;bool signal=false;
+                        for(int n=0;n<20&&connected;n++){signal|=feed.Levels.Any(x=>x>.1);System.Threading.Thread.Sleep(50);}
+                        Console.WriteLine("Playback endpoint connected="+connected+", active audio="+signal);return connected?0:3;
+                    }
+                }
                 render=args.Contains("render");
                 if(render)Directory.CreateDirectory(target);
                 Files.Data=Path.Combine(target,"isolated-"+Guid.NewGuid().ToString("N"));

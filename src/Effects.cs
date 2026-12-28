@@ -1,13 +1,35 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace Xingyu {
+    // Treat a fullscreen alpha layer as a pixel-throughput budget, not as a game.
+    // These limits never change the user's monitor refresh rate or saved density preference.
+    static class RenderBudget {
+        public const int DesktopMax=60, BackgroundMax=30;
+        public static int Fps(int quality,int refresh,bool desktop,long pixels){
+            int raw=EffectField.Fps(quality,refresh);
+            if(raw==0)return 0;
+            int cap=desktop?DesktopMax:BackgroundMax;
+            if(pixels>0)cap=Math.Min(cap,Math.Max(10,(int)((desktop?160000000d:90000000d)/pixels)));
+            return Math.Min(raw,cap);
+        }
+        public static int Density(bool desktop,long pixels){
+            int cap=desktop?65:48;
+            if(pixels>5000000)cap=Math.Min(cap,desktop?50:35);
+            if(pixels>8000000)cap=Math.Min(cap,desktop?42:30);
+            return cap;
+        }
+        public static int PreviewFps(int quality,int refresh){return Math.Min(DesktopMax,EffectField.Fps(quality,refresh));}
+    }
     // One deterministic drawing engine is shared by the live preview, desktop surfaces and tests.
     // Fixed seeds keep particle identities stable during changes in density or frame rate.
     sealed partial class EffectField:FrameworkElement {
@@ -21,6 +43,8 @@ namespace Xingyu {
         readonly Random rng;
         double time;
         int next;
+        public int DensityLimit=100;
+        internal int EffectiveDensity{get{return Math.Min(p.Density,DensityLimit);}}
         Point previous=new Point(-100,-100);
         string palette="";
         SolidColorBrush white,ice,star,accent,softPink,petal,pinkFold;
@@ -71,12 +95,16 @@ namespace Xingyu {
                 new GradientStop(UI.Alpha(c,17),.93),new GradientStop(UI.Alpha(c,0),1)},90);
             polar.Freeze();
         }
-        public static int Fps(int quality){return quality==3?36:quality==2?24:quality==1?15:0;}
+        public const int HighRefresh=4, MaxFps=240;
+        public static int Fps(int quality,int refreshHz=MaxFps){
+            if(quality==HighRefresh)return refreshHz<=1?60:Math.Min(MaxFps,refreshHz);
+            return quality==3?36:quality==2?24:quality==1?15:0;
+        }
         public int LiveSparks{get{int n=0;foreach(var s in sparks)if(s.Life>s.Age)n++;return n;}}
         public void Pointer(Point at,bool click){
             if(click&&p.Has(Fx.Ripple))SparkAt(at,Fx.Ripple,0,0,.70,1);
             if(click&&p.Has(Fx.Burst)){
-                int n=6+p.Density/8;
+                int n=6+EffectiveDensity/8;
                 for(int i=0;i<n;i++){
                     double a=i*6.283/n+rng.NextDouble()*.26,f=35+rng.NextDouble()*106;
                     SparkAt(at,Fx.Burst,f*Math.Cos(a),f*Math.Sin(a),.4+rng.NextDouble()*.53,1+rng.NextDouble()*2);
@@ -88,8 +116,9 @@ namespace Xingyu {
                     Point origin=at+(previous-at)*(i/(double)count);
                     SparkAt(origin,Fx.Trail,rng.NextDouble()*21-10,-9-rng.NextDouble()*24,.28+rng.NextDouble()*.36,.6+rng.NextDouble()*1.65);
                 }
+                // Accumulate short movements between emissions on fast displays.
+                previous=at;
             }
-            previous=at;
         }
         void SparkAt(Point at,Fx key,double dx,double dy,double life,double radius){
             sparks[next]=new Spark{Kind=key,X=at.X,Y=at.Y,DX=dx,DY=dy,Life=life,Size=radius};
@@ -107,7 +136,7 @@ namespace Xingyu {
         double Density(double w,double h){
             double factor=p.Quality==1?.48:p.Quality==3?1.27:.84;
             double area=preview?.85:Math.Min(2.2,Math.Max(.58,w*h/1600000));
-            return factor*area*(.2+p.Density*.017);
+            return factor*area*(.2+EffectiveDensity*.017);
         }
         protected override void OnRender(DrawingContext d){
             double w=ActualWidth,h=ActualHeight;
@@ -266,41 +295,105 @@ namespace Xingyu {
         }
     }
 
-    // Schedule against a monotonic target rather than adding the last render cost to
-    // each period. Drop missed deadlines instead of replaying frames after a stall.
+    // A rendering deadline may be early, duplicated, or late. Preserve the
+    // fractional phase (e.g. 144 Hz on a 240 Hz clock) and never replay a backlog.
+    sealed class FrameCadence {
+        readonly double period;
+        double due,prior;
+        public FrameCadence(int fps){due=period=1d/fps;}
+        public double Advance(double seconds){
+            if(seconds+period*.1<due)return 0;
+            double dt=seconds-prior;
+            prior=seconds;due+=period;
+            if(due<=seconds+period*.1)due=seconds+period;
+            return Math.Min(.13,dt);
+        }
+    }
+    // A one-shot wait is armed again only after the UI has consumed its pulse.
+    // There is no spinning, global timer resolution change or backlog of frames.
+    sealed class FrameAlarm:WaitHandle {
+        [DllImport("kernel32.dll",ExactSpelling=true)]
+        static extern SafeWaitHandle CreateWaitableTimerExW(IntPtr attributes,IntPtr name,uint flags,uint access);
+        [DllImport("kernel32.dll")]
+        static extern bool SetWaitableTimer(SafeWaitHandle timer,ref long due,int repeat,IntPtr callback,IntPtr arg,bool resume);
+        readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
+        readonly Action deliver;
+        RegisteredWaitHandle registration;
+        public FrameAlarm(Action<FrameAlarm> tick){
+            // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE
+            SafeWaitHandle=CreateWaitableTimerExW(IntPtr.Zero,IntPtr.Zero,2,0x100002);
+            if(SafeWaitHandle.IsInvalid)return;
+            deliver=delegate{tick(this);};
+            registration=ThreadPool.RegisterWaitForSingleObject(this,Wake,null,Timeout.Infinite,false);
+        }
+        public bool Arm(double milliseconds){
+            long delay=-(long)Math.Max(1,milliseconds*TimeSpan.TicksPerMillisecond);
+            return registration!=null&&SetWaitableTimer(SafeWaitHandle,ref delay,0,IntPtr.Zero,IntPtr.Zero,false);
+        }
+        void Wake(object state,bool timeout){
+            if(dispatcher.HasShutdownStarted)return;
+            try{dispatcher.BeginInvoke(DispatcherPriority.Background,deliver);}
+            catch(InvalidOperationException){ /* Dispatcher shutdown raced this wait. */ }
+        }
+        protected override void Dispose(bool explicitClose){
+            if(explicitClose&&registration!=null){registration.Unregister(null);registration=null;}
+            base.Dispose(explicitClose);
+        }
+    }
+    // The WPF composition callback can be throttled on idle layered windows.
+    // Drive invalidation independently of that callback in high-refresh mode.
     sealed class FramePacer {
         readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background);
         readonly Stopwatch clock=new Stopwatch();
         double period,due,prior;
-        public bool Running {get{return timer.IsEnabled;}}
+        FrameAlarm alarm;
+        bool highRefresh;
+        public bool Running {get{return timer.IsEnabled||alarm!=null;}}
         public event Action<double> Tick;
         public FramePacer(){timer.Tick+=Advance;}
-        public void Start(int fps){
+        public void Start(int fps,bool precise=false){
             if(fps<1){Stop();return;}
-            double ms=1000d/Math.Min(36,fps);
-            if(Running&&Math.Abs(ms-period)<.01)return;
-            Stop();period=ms;due=period;prior=0;
-            clock.Restart();timer.Interval=TimeSpan.FromMilliseconds(period);timer.Start();
+            fps=Math.Min(EffectField.MaxFps,fps);
+            double ms=1000d/fps;
+            if(Running&&precise==highRefresh&&Math.Abs(ms-period)<.01)return;
+            Stop();period=ms;due=period;prior=0;highRefresh=precise;
+            clock.Restart();
+            if(precise)alarm=new FrameAlarm(OnAlarm);
+            Schedule(period);
         }
+        void Schedule(double ms){
+            if(alarm!=null){
+                if(alarm.Arm(ms))return;
+                // Older Windows versions may not support high-resolution waits.
+                alarm.Dispose();alarm=null;
+            }
+            timer.Interval=TimeSpan.FromMilliseconds(ms);
+            if(!timer.IsEnabled)timer.Start();
+        }
+        // A queued wake may survive Stop. A fresh alarm has a different identity.
+        void OnAlarm(FrameAlarm source){if(source==alarm)Advance(source,EventArgs.Empty);}
         void Advance(object o,EventArgs e){
             double t=clock.Elapsed.TotalMilliseconds,dt=Math.Min(.13,(t-prior)/1000d);
             prior=t;due+=period;
             if(due<t+period*.2)due=t+period;
             var raise=Tick;if(raise!=null)raise(dt);
-            if(timer.IsEnabled){
+            if(o==alarm||(o==timer&&timer.IsEnabled)){
                 double remaining=due-clock.Elapsed.TotalMilliseconds;
-                timer.Interval=TimeSpan.FromMilliseconds(Math.Max(2,Math.Min(period+1,remaining)));
+                Schedule(Math.Max(2,Math.Min(period+1,remaining)));
             }
         }
-        public void Stop(){timer.Stop();clock.Stop();}
+        public void Stop(){
+            if(alarm!=null){alarm.Dispose();alarm=null;}
+            timer.Stop();clock.Stop();
+        }
     }
-    // DispatcherTimer stops completely if the control is removed, covered by another
-    // foreground app, minimized, switched off, or paused by the power policy.
     sealed class ScenePreview:Grid {
         readonly FramePacer pulse=new FramePacer();
         readonly Prefs prefs;
         internal readonly EffectField Field;
         Window owner;
+        string device;
+        int refreshHz;
         public ScenePreview(Prefs p){
             prefs=p;Height=177;
             var backdrop=new Border{CornerRadius=new CornerRadius(17),
@@ -326,21 +419,28 @@ namespace Xingyu {
             };
             Loaded+=delegate{
                 owner=Window.GetWindow(this);
-                if(owner!=null){owner.Activated+=Recheck;owner.Deactivated+=Recheck;owner.StateChanged+=Recheck;}
+                if(owner!=null){owner.Activated+=Recheck;owner.Deactivated+=Recheck;owner.StateChanged+=Recheck;owner.LocationChanged+=Moved;}
                 Refresh();
             };
             Unloaded+=delegate{
-                if(owner!=null){owner.Activated-=Recheck;owner.Deactivated-=Recheck;owner.StateChanged-=Recheck;}
+                if(owner!=null){owner.Activated-=Recheck;owner.Deactivated-=Recheck;owner.StateChanged-=Recheck;owner.LocationChanged-=Moved;}
                 owner=null;Stop();
             };
             IsVisibleChanged+=delegate{Refresh();};
         }
         bool CanPlay(){return Motion.Full&&IsVisible&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized;}
-        void Stop(){pulse.Stop();}
+        void Stop(){pulse.Stop();device=null;}
         void Recheck(object o,EventArgs e){Refresh();}
+        void Moved(object o,EventArgs e){if(prefs.Quality==EffectField.HighRefresh)Refresh();}
+        public void DisplayChanged(){device=null;Refresh();}
         public void Refresh(){
             if(CanPlay()){
-                pulse.Start(EffectField.Fps(prefs.Quality));
+                bool sync=prefs.Quality==EffectField.HighRefresh;
+                if(sync){
+                    var screen=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle);
+                    if(device!=screen.DeviceName){device=screen.DeviceName;refreshHz=Displays.RefreshRate(screen);}
+                }
+                pulse.Start(RenderBudget.PreviewFps(prefs.Quality,refreshHz),sync);
             }else Stop();
             Field.InvalidateVisual();
         }

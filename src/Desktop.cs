@@ -70,15 +70,21 @@ namespace Xingyu {
         }
     }
     static class Startup {
-        public static bool Enabled {
+        public static bool Enabled {get{return Mode!=LoginMode.Off;}}
+        public static LoginMode Mode {
             get {
-                if(!File.Exists(Files.AutoLink)||!OurTarget(Files.AutoLink))return false;
-                try{
-                    var val=Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",Path.GetFileName(Files.AutoLink),null) as byte[];
-                    if(val!=null&&val.Length>0&&(val[0]==3||val[0]==7))return false;
-                }catch{}
-                return true;
+                try{if(new LoginTask().Enabled)return LoginMode.Priority;}
+                catch(Exception e){Files.Log("读取优先启动",e);}
+                return LinkEnabled(Files.AutoLink)?LoginMode.Normal:LoginMode.Off;
             }
+        }
+        static bool LinkEnabled(string link){
+            if(!OurTarget(link))return false;
+            try{
+                var val=Registry.GetValue(@"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",Path.GetFileName(link),null) as byte[];
+                if(val!=null&&val.Length>0&&(val[0]==3||val[0]==7))return false;
+            }catch{}
+            return true;
         }
         public static string Target(string path){
             if(!File.Exists(path))return "";
@@ -112,11 +118,27 @@ namespace Xingyu {
                 shortcut.Save();
             }finally{Files.Release((object)shortcut);Files.Release((object)ws);}
         }
-        public static void Enable(bool on) {
-            string target=Files.Self;
-            if(on&&File.Exists(Files.AutoLink)&&OurTarget(Files.AutoLink))target=Target(Files.AutoLink);
-            if(on)Shortcut(Files.AutoLink,target,"--tray");
-            else if(File.Exists(Files.AutoLink)&&OurTarget(Files.AutoLink))File.Delete(Files.AutoLink);
+        public static void Enable(bool on){SetMode(on&&Mode==LoginMode.Priority?LoginMode.Priority:on?LoginMode.Normal:LoginMode.Off);}
+        public static void SetMode(LoginMode mode){Configure(mode,new LoginTask(),Files.AutoLink);}
+        internal static void Configure(LoginMode mode,ILoginTask task,string link){
+            // Verify the new launch method before removing the old one.
+            if(mode==LoginMode.Priority){
+                bool active=task.Enabled;
+                task.Set(true);
+                try{if(OurTarget(link))File.Delete(link);}
+                catch{if(!active)task.Set(false);throw;}
+                return;
+            }
+            if(mode==LoginMode.Normal){
+                bool existed=File.Exists(link);
+                Shortcut(link,OurTarget(link)?Target(link):Files.Self,"--tray");
+                if(!LinkEnabled(link))throw new IOException("请在 Windows 启动应用中允许星屿桌面，再切换到普通启动。");
+                try{task.Set(false);}
+                catch{if(!existed&&OurTarget(link))File.Delete(link);throw;}
+                return;
+            }
+            if(OurTarget(link))File.Delete(link);
+            task.Set(false);
         }
         public static void StartMenu(){Shortcut(Files.StartLink,Files.AppExe,"");}
         public static void RemoveOurMenu(){

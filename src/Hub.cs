@@ -18,57 +18,62 @@ using Forms=System.Windows.Forms;
 using Drawing=System.Drawing;
 
 namespace Xingyu {
+    sealed class InstanceGate:IDisposable {
+        readonly Mutex singleton;
+        readonly Dictionary<string,EventWaitHandle> signals=new Dictionary<string,EventWaitHandle>();
+        readonly List<RegisteredWaitHandle> registrations=new List<RegisteredWaitHandle>();
+        public readonly bool Primary;
+        public InstanceGate(string id) {
+            // Publish every endpoint before contending for the mutex. AutoReset holds an
+            // early activation even if the sender exits before WPF starts its dispatcher.
+            try{
+                foreach(var verb in new[]{"show","games","reset","exit"})
+                    signals.Add(verb,new EventWaitHandle(false,EventResetMode.AutoReset,id+"."+verb));
+                singleton=new Mutex(false,id);
+                try{Primary=singleton.WaitOne(0);}catch(AbandonedMutexException){Primary=true;}
+            }catch{Dispose();throw;}
+        }
+        public void Forward(string[] args){
+            if(args.Contains("--tray")&&!args.Contains("--setup")&&!args.Contains("--restore")&&!args.Contains("--exit")&&!args.Contains("--games"))return;
+            string verb=args.Contains("--restore")?"reset":args.Contains("--exit")?"exit":args.Contains("--games")?"games":"show";
+            if(!signals[verb].Set())throw new IOException("未能通知已启动的星屿桌面。");
+        }
+        public void Bind(string verb,Dispatcher dispatcher,Action action){
+            registrations.Add(ThreadPool.RegisterWaitForSingleObject(signals[verb],delegate(object o,bool timeout){
+                if(!dispatcher.HasShutdownStarted)dispatcher.BeginInvoke(action);
+            },null,Timeout.Infinite,false));
+        }
+        public void Dispose(){
+            foreach(var r in registrations)r.Unregister(null);
+            foreach(var w in signals.Values)w.Dispose();
+            if(Primary)singleton.ReleaseMutex();
+            if(singleton!=null)singleton.Dispose();
+        }
+    }
     sealed class Host:Application {
         const string Id=@"Local\XingyuDesk.App.3020D252";
-        Mutex singleton;
-        readonly List<EventWaitHandle> openers=new List<EventWaitHandle>();
-        readonly List<RegisteredWaitHandle> registrations=new List<RegisteredWaitHandle>();
         public Hub CurrentHub;
         [STAThread]public static int Main(string[] args) {
             try {
                 Environment.CurrentDirectory=Path.GetDirectoryName(Files.Self);
-                bool setup=args.Contains("--setup");
-                bool tray=args.Contains("--tray")||setup;
-                bool reset=args.Contains("--restore");
-                bool games=args.Contains("--games");
-                bool exitApp=args.Contains("--exit");
-                var app=new Host();
-                bool first=false;app.singleton=new Mutex(true,Id,out first);
-                if(!first){
-                    string verb=reset?"reset":exitApp?"exit":games?"games":"show";
-                    if(!tray||setup)try{using(var existing=EventWaitHandle.OpenExisting(Id+"."+verb))existing.Set();}catch{}
-                    app.singleton.Dispose();return 0;
-                }
-                if(reset||exitApp){
-                    if(reset){
-                        var old=Files.Settings();
-                        if(!DesktopLease.Recover())return 2;
-                        if(old.Schema<3&&old.StartedClean&&!DesktopView.Set(false))return 2;
-                        Xingyu.Startup.Enable(false);old.CleanDesktop=false;old.StartedClean=false;Files.Save(old);
+                using(var gate=new InstanceGate(Id)){
+                    if(!gate.Primary){gate.Forward(args);return 0;}
+                    if(args.Contains("--restore")||args.Contains("--exit")){
+                        if(args.Contains("--restore")){
+                            var old=Files.Settings();
+                            if(!DesktopLease.Recover())return 2;
+                            if(old.Schema<3&&old.StartedClean&&!DesktopView.Set(false))return 2;
+                            old.CleanDesktop=false;old.StartedClean=false;
+                            bool saved=Files.Save(old);
+                            try{Xingyu.Startup.Enable(false);}
+                            catch(Exception error){Files.Log("关闭自启",error);return 3;}
+                            if(!saved)return 2;
+                        }
+                        return 0;
                     }
-                    return 0;
+                    bool setup=args.Contains("--setup");
+                    return RunPrimary(gate,args.Contains("--tray")||setup,setup,args.Contains("--games"),args.Contains("--priority-start"));
                 }
-                app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
-                app.DispatcherUnhandledException+=delegate(object s,DispatcherUnhandledExceptionEventArgs e){
-                    Files.Log("操作",e.Exception);e.Handled=true;
-                    if(app.CurrentHub!=null)app.CurrentHub.Notice("这次操作未完成，详情已记入本机日志");
-                };
-                app.Startup+=delegate{
-                    UI.Start();var hub=new Hub(false);app.CurrentHub=hub;
-                    app.Bind("show",delegate{hub.Show("首页");});
-                    app.Bind("games",delegate{hub.Show("游戏库");});
-                    app.Bind("reset",delegate{hub.Quit(true);});
-                    app.Bind("exit",delegate{hub.Quit(false);});
-                    hub.Start(tray,setup,games);
-                };
-                app.SessionEnding+=delegate{if(app.CurrentHub!=null)app.CurrentHub.Ending=true;};
-                app.Exit+=delegate{
-                    if(app.CurrentHub!=null)app.CurrentHub.Dispose();
-                    foreach(var r in app.registrations)r.Unregister(null);
-                    foreach(var w in app.openers)w.Dispose();
-                    app.singleton.ReleaseMutex();app.singleton.Dispose();
-                };
-                return app.Run();
             }catch(Exception ex){
                 Files.Log("启动",ex);
                 try{
@@ -78,12 +83,27 @@ namespace Xingyu {
                 return 1;
             }
         }
-        void Bind(string verb,Action action){
-            var ev=new EventWaitHandle(false,EventResetMode.AutoReset,Id+"."+verb);
-            openers.Add(ev);
-            registrations.Add(ThreadPool.RegisterWaitForSingleObject(ev,delegate(object o,bool timeout){
-                if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(action);
-            },null,Timeout.Infinite,false));
+        static int RunPrimary(InstanceGate gate,bool tray,bool setup,bool games,bool priority){
+            if(priority)LoginTask.SetProcessPriority(true);
+            var app=new Host{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            app.Startup+=delegate{
+                UI.Start();var hub=new Hub(false);app.CurrentHub=hub;
+                hub.Start(tray,setup,games,priority);
+                if(hub.Ending)return;
+                gate.Bind("show",app.Dispatcher,delegate{if(!hub.Ending)hub.Show("首页");});
+                gate.Bind("games",app.Dispatcher,delegate{if(!hub.Ending)hub.Show("游戏库");});
+                gate.Bind("reset",app.Dispatcher,delegate{if(!hub.Ending)hub.Quit(true);});
+                gate.Bind("exit",app.Dispatcher,delegate{if(!hub.Ending)hub.Quit(false);});
+                // Startup failures must escape to Main and release the singleton.
+                // Only recover from UI errors once activation is fully bound.
+                app.DispatcherUnhandledException+=delegate(object s,DispatcherUnhandledExceptionEventArgs e){
+                    Files.Log("操作",e.Exception);e.Handled=true;
+                    hub.Notice("这次操作未完成，详情已记入本机日志");
+                };
+            };
+            app.SessionEnding+=delegate{if(app.CurrentHub!=null)app.CurrentHub.Ending=true;};
+            app.Exit+=delegate{if(app.CurrentHub!=null)app.CurrentHub.Dispose();};
+            return app.Run();
         }
     }
     sealed class Hub:IDisposable {
@@ -121,7 +141,7 @@ namespace Xingyu {
         public IEnumerable<string> Cats {
             get{return Groups.All.Where(g=>g!=Groups.Game).Concat(P.Categories).Concat(P.Groups.Values.Where(g=>g!=Groups.Game)).Distinct().Where(g=>!String.IsNullOrWhiteSpace(g));}
         }
-        public void Start(bool silent,bool setup,bool games){
+        public void Start(bool silent,bool setup,bool games,bool priority){
             if(setup&&!String.Equals(Files.Norm(Files.Self),Files.Norm(Files.AppExe),StringComparison.Ordinal))throw new InvalidOperationException("请在安装位置配置启动项。");
             Directory.CreateDirectory(Files.Data);
             if(!DesktopLease.Recover())LastWarning="上次桌面状态待恢复，请在设置中检查清爽模式";
@@ -153,6 +173,10 @@ namespace Xingyu {
             Sync.Configure();
             Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
                 if(Ending)return;
+                // A manual launch can also win the logon race. Keep the chosen priority
+                // after the dock is ready, without blocking first paint on the scheduler.
+                if((priority||Startup.Mode==LoginMode.Priority)&&!LoginTask.SetProcessPriority(true))
+                    LastWarning="Windows 未允许切换到高优先级，请检查任务计划程序";
                 ApplyClean();
                 if(Files.Warning!="")LastWarning=Files.Warning;
                 if(LastWarning!="")Notice(LastWarning);
@@ -239,7 +263,7 @@ namespace Xingyu {
             var oldById=new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
             foreach(var old in Data.Entries)oldById[old.Id]=old;
             var added=new List<Entry>();var changedIcons=new List<string>();
-            bool changed=Data.Producer!=latest.Producer||Data.Entries.Count!=latest.Entries.Count||Data.Installed.Count!=latest.Installed.Count||
+            bool changed=Data.Producer!=latest.Producer||Data.StoreRead!=latest.StoreRead||Data.Entries.Count!=latest.Entries.Count||Data.Installed.Count!=latest.Installed.Count||
                 !Data.Issues.SequenceEqual(latest.Issues)||!Data.GameRoots.SequenceEqual(latest.GameRoots)||
                 !Data.SoftwareRoots.SequenceEqual(latest.SoftwareRoots);
             foreach(var item in latest.Entries){
@@ -302,6 +326,7 @@ namespace Xingyu {
             try{
                 Files.Write(Path.Combine(Files.Data,"setup.json"),Json.Write(new{
                     ready=Ready,time=DateTime.Now.ToString("s"),version=Files.Version,hotkey=Hotkey,autostart=Startup.Enabled,
+                    quality=P.Quality,highRefresh=P.Quality==EffectField.HighRefresh,fxFps=Air==null?0:Air.EffectiveFps,fxDensity=Air==null?0:Air.EffectiveDensity,
                     data=Data.Entries.Count,games=Data.Entries.Count(x=>x.Game(P)),desktop=DesktopView.Status(),dock=Dock.Measurement(),
                     watch=Sync.Count,registry=Sync.RegistryCount,alerts=Data.Issues,warning=LastWarning,cache=loadedEntries,dockMs=dockMs,readyMs=startup.ElapsedMilliseconds,protectedIcons=lease.Active
                 }),false);
@@ -476,7 +501,7 @@ namespace Xingyu {
             if(restore){
                 P.CleanDesktop=false;
                 try{Startup.Enable(false);}catch(Exception ex){
-                    Files.Log("关闭自启",ex);Save();Notice("桌面已恢复，但登录自启未能关闭，请检查 Windows 启动应用");return;
+                    Files.Log("关闭自启",ex);Save();Notice("桌面已恢复，请检查 Windows 启动应用和任务计划程序中的星屿启动项");return;
                 }
             }
             Save();Ending=true;Application.Current.Shutdown();
@@ -485,6 +510,7 @@ namespace Xingyu {
             if(lease.Active&&lease.Restore()){P.StartedClean=false;Save();}
             if(firstScan!=null)firstScan.Stop();
             SystemParameters.StaticPropertyChanged-=AnimationPreference;
+            if(Dock!=null)Dock.StopMonitoring();
             if(Air!=null)Air.Dispose();
             if(Sync!=null)Sync.Dispose();
             if(statusCheck!=null)statusCheck.Stop();

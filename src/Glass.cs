@@ -157,11 +157,13 @@ namespace Xingyu {
                 new GradientStop(UI.Alpha(tint,a+4),.54),
                 new GradientStop(UI.Alpha(UI.Parse("#EBECFF"),a),1)},53);
             Children.Add(plate);
-            var haze=new Grid{IsHitTestVisible=false};
+            // The slider controls the intensity and spread of the internal light, not the wallpaper.
+            double diffusion=UI.BlurSetting/48d;
+            var haze=new Grid{IsHitTestVisible=false,Opacity=diffusion};
             Color[] shades={UI.Parse("#53C1FE"),UI.Parse("#957AFE"),UI.Accent};
             for(int i=0;i<3;i++){
-                var bloom=new Ellipse{Height=dock?72:275,Width=dock?220:432};
-                bloom.Fill=new RadialGradientBrush(UI.Alpha(shades[i],i==2?39:60),UI.Alpha(shades[i],0));
+                var bloom=new Ellipse{Height=(dock?72:275)*(1+diffusion*.22),Width=(dock?220:432)*(1+diffusion*.45)};
+                bloom.Fill=new RadialGradientBrush(new GradientStopCollection{new GradientStop(UI.Alpha(shades[i],i==2?105:145),0),new GradientStop(UI.Alpha(shades[i],i==2?75:110),.42),new GradientStop(UI.Alpha(shades[i],0),1)});
                 bloom.HorizontalAlignment=i==0?HorizontalAlignment.Left:i==1?HorizontalAlignment.Right:HorizontalAlignment.Center;
                 bloom.VerticalAlignment=i==1?VerticalAlignment.Top:VerticalAlignment.Bottom;
                 bloom.Margin=dock?new Thickness(0,-23,0,-21):new Thickness(-50,-80,-63,-96);
@@ -220,7 +222,7 @@ namespace Xingyu {
                     P.Accent=c;UI.ApplyLook(P);hub.Changed(null);
                 })),
                 SettingRow("\uE7B3","玻璃透明度","数值越高，背景越通透",RangeControl("玻璃透明度",100-P.GlassOpacity,2,36,v=>{P.GlassOpacity=100-v;QueueLook();})),
-                SettingRow("\uE91B","柔光模糊","只模糊玻璃内部的光晕，保留文字和图标的清晰度",RangeControl("柔光模糊",P.Blur,0,48,v=>{P.Blur=v;QueueLook();}," px")));
+                SettingRow("\uE91B","柔光模糊","0 关闭柔光，数值越大光晕越柔和明亮；不模糊桌面壁纸",RangeControl("柔光模糊",P.Blur,0,48,v=>{P.Blur=v;UI.ApplyLook(P);QueueLook();}," px")));
         }
     }
 }

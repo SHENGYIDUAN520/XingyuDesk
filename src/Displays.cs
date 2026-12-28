@@ -18,15 +18,25 @@ namespace Xingyu {
         [StructLayout(LayoutKind.Sequential)] public struct PointI {public int X,Y;public PointI(int x,int y){X=x;Y=y;}}
         [StructLayout(LayoutKind.Sequential)] struct RectNative {public int Left,Top,Right,Bottom;}
         [StructLayout(LayoutKind.Sequential)] struct Power {public byte Line,Battery,Percent,Saver;public uint Seconds,Full;}
+        // DEVMODEW public bytes. The driver-specific tail is not requested.
+        [StructLayout(LayoutKind.Explicit,Size=220)] struct DisplayMode {
+            [FieldOffset(68)] public ushort Size;
+            [FieldOffset(184)] public int Frequency;
+        }
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool EnumDisplaySettings(string device,int mode,ref DisplayMode info);
         [DllImport("kernel32.dll")]static extern bool GetSystemPowerStatus(out Power p);
         [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+        [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr h);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder b,int max);
         [DllImport("user32.dll")]static extern IntPtr MonitorFromPoint(PointI p,uint flags);
         [DllImport("shcore.dll")]static extern int GetDpiForMonitor(IntPtr h,int type,out uint dx,out uint dy);
         [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out RectNative r);
         [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(PointI pt);
         [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr h,uint f);
+        [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,uint relation);
         [DllImport("user32.dll")]static extern bool GetCursorPos(out PointI pt);
         [DllImport("user32.dll")]static extern short GetAsyncKeyState(int button);
         [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint id);
@@ -47,6 +57,39 @@ namespace Xingyu {
             return length>0&&DesktopClass(buf.ToString(0,length));
         }
         public static bool DesktopActive(){return DesktopSurface(GetForegroundWindow());}
+        static bool OwnsDesktopView(IntPtr h,uint shellPid){
+            if(h==IntPtr.Zero||!IsWindowVisible(h)||!DesktopSurface(h))return false;
+            uint pid;GetWindowThreadProcessId(h,out pid);
+            return pid==shellPid&&FindWindowEx(h,IntPtr.Zero,"SHELLDLL_DefView",null)!=IntPtr.Zero;
+        }
+        // Explorer's icon host remains available even when an app has focus.
+        // Never use an unrelated foreground window as the layer anchor.
+        public static IntPtr DesktopRoot(){
+            IntPtr shell=GetShellWindow();if(shell==IntPtr.Zero)return IntPtr.Zero;
+            uint pid;GetWindowThreadProcessId(shell,out pid);if(pid==0)return IntPtr.Zero;
+            IntPtr foreground=GetForegroundWindow();
+            if(DesktopSurface(foreground)){
+                IntPtr root=GetAncestor(foreground,2);
+                if(OwnsDesktopView(root,pid))return root;
+            }
+            if(OwnsDesktopView(shell,pid))return shell;
+            IntPtr worker=IntPtr.Zero;
+            for(int n=0;n<512;n++){
+                worker=FindWindowEx(IntPtr.Zero,worker,"WorkerW",null);if(worker==IntPtr.Zero)break;
+                if(OwnsDesktopView(worker,pid))return worker;
+            }
+            return IsWindowVisible(shell)?shell:IntPtr.Zero;
+        }
+        // Win+D can raise Explorer's desktop in front of a non-minimizable window.
+        // Insert directly above that surface, never changing focus or becoming topmost.
+        public static bool AboveDesktop(IntPtr handle){
+            IntPtr root=DesktopRoot();
+            if(root==IntPtr.Zero)return false;
+            IntPtr before=GetWindow(root,3); // GW_HWNDPREV
+            if(before==handle)return true;
+            if(before!=IntPtr.Zero&&(GetWindowLong(before,-20)&8)!=0){if(!DesktopActive())return false;before=IntPtr.Zero;}
+            return SetWindowPos(handle,before,0,0,0,0,0x0213); // NOOWNERZORDER | NOACTIVATE | NOMOVE | NOSIZE
+        }
         public static bool Pointer(out PointI screen,out bool down){
             // Only sample the primary mouse button over Explorer's desktop. No hook or input history.
             down=false;
@@ -59,11 +102,18 @@ namespace Xingyu {
         public static bool Covers(RectI r,RectI b){
             return r.Left<=b.Left+1&&r.Top<=b.Top+1&&r.Right>=b.Right-1&&r.Bottom>=b.Bottom-1;
         }
+        // Ordinary maximized windows can have invisible resize borders beyond the screen
+        // (especially with a hidden taskbar). Only borderless full-cover windows are fullscreen.
+        internal static bool BorderedMaximized(bool maximized,int style){return maximized&&(style&0x00C00000)==0x00C00000&&(style&0x00040000)!=0;}
         public static bool Fullscreen(){
             var h=GetForegroundWindow();
-            if(h==IntPtr.Zero||DesktopSurface(h))return false;
+            if(h==IntPtr.Zero||DesktopSurface(h)||BorderedMaximized(IsZoomed(h),GetWindowLong(h,-16)))return false;
             RectNative r;if(!GetWindowRect(h,out r))return false;
             return Covers(RectI.FromLTRB(r.Left,r.Top,r.Right,r.Bottom),Screen.FromHandle(h).Bounds);
+        }
+        public static int RefreshRate(Screen screen){
+            var mode=new DisplayMode{Size=(ushort)Marshal.SizeOf(typeof(DisplayMode))};
+            return EnumDisplaySettings(screen.DeviceName,-1,ref mode)?mode.Frequency:0;
         }
         public static double Scale(Screen s){
             try{
@@ -104,9 +154,17 @@ namespace Xingyu {
         readonly Screen screen;
         public readonly EffectField Field;
         public readonly RectI Bounds;
+        public int FrameLimit{get;private set;}
+        readonly Prefs settings;
+        readonly int refreshHz;
+        int pacedLimit,pacedFastest;
+        FrameCadence cadence;
+        double elapsed;
         IntPtr handle;
         public DesktopLayer(Prefs settings,Screen target,int index){
             screen=target;Bounds=screen.WorkingArea;Title="星屿 · 桌面特效";
+            this.settings=settings;refreshHz=Displays.RefreshRate(target);
+            FrameLimit=RenderBudget.Fps(settings.Quality,refreshHz,true,(long)Bounds.Width*Bounds.Height);
             WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;Background=Brushes.Transparent;
             AllowsTransparency=true;ShowInTaskbar=false;ShowActivated=false;Topmost=false;
             WindowStartupLocation=WindowStartupLocation.Manual;Focusable=false;IsHitTestVisible=false;
@@ -118,7 +176,11 @@ namespace Xingyu {
                 handle=new WindowInteropHelper(this).Handle;
                 int ex=Displays.GetWindowLong(handle,-20);
                 Displays.SetWindowLong(handle,-20,(ex|StyleMask)&~0x40000);
-                HwndSource.FromHwnd(handle).AddHook(Protect);
+                var source=HwndSource.FromHwnd(handle);
+                // The desktop overlay alone uses the software rasterizer. This avoids
+                // starving foreground applications on GPUs with costly layered compositing.
+                if(source.CompositionTarget!=null)source.CompositionTarget.RenderMode=RenderMode.SoftwareOnly;
+                source.AddHook(Protect);
             };
         }
         static IntPtr Protect(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled){
@@ -129,14 +191,32 @@ namespace Xingyu {
         public bool IsProtected {
             get{return handle!=IntPtr.Zero&&(Displays.GetWindowLong(handle,-20)&StyleMask)==StyleMask&&!Topmost&&!IsHitTestVisible;}
         }
-        public void Reveal(){
+        public void ConfigureBudget(bool desktop,long pixels){
+            FrameLimit=RenderBudget.Fps(settings.Quality,refreshHz,desktop,pixels);
+            Field.DensityLimit=RenderBudget.Density(desktop,pixels);
+        }
+        public void SetPace(int fastest){
+            if(pacedLimit==FrameLimit&&pacedFastest==fastest)return;
+            pacedLimit=FrameLimit;pacedFastest=fastest;elapsed=0;
+            cadence=FrameLimit>0&&FrameLimit<fastest?new FrameCadence(FrameLimit):null;
+        }
+        public void Reveal(int fastest=0){
+            // Share pointer sampling and a single frame clock. Slower screens
+            // accumulate the actual elapsed time between their own renders.
+            pacedLimit=pacedFastest=-1;SetPace(fastest);
             bool opening=!IsVisible;double alpha=Opacity;
             if(opening){Opacity=0;Show();}
             // HWND_BOTTOM never promotes the transparent surface over normal applications.
             if(!IsProtected||!Displays.SetWindowPos(handle,new IntPtr(1),Bounds.X,Bounds.Y,Bounds.Width,Bounds.Height,0x0050)){
                 Hide();throw new InvalidOperationException("桌面层无法以鼠标穿透方式显示。");
             }
+            PlaceOnDesktop();
             if(opening)Opacity=alpha;
+        }
+        public void PlaceOnDesktop(){if(IsVisible&&IsProtected)Displays.AboveDesktop(handle);}
+        public void Step(double dt){
+            if(cadence!=null){elapsed+=dt;dt=cadence.Advance(elapsed);}
+            if(dt>0)Field.Step(dt);
         }
         public void Input(Displays.PointI cursor,bool click){
             if(!Bounds.Contains(cursor.X,cursor.Y)){Field.ForgetPointer();return;}
@@ -154,8 +234,10 @@ namespace Xingyu {
         bool down,pointReady,locked,disposed,failed;
         int shell;
         DateTime idle;
-        public static bool Allowed(Prefs p,bool desktop,bool fullscreen,bool saving,bool available){
-            return available&&desktop&&!fullscreen&&!saving&&p.EffectsEnabled&&p.Quality>0&&p.MotionLevel==0&&p.FxOpacity>0&&((Fx)p.FxMask&World)!=0;
+        public int EffectiveFps{get;private set;}
+        public int EffectiveDensity{get;private set;}
+        public static bool Allowed(Prefs p,bool fullscreen,bool saving,bool available){
+            return available&&!fullscreen&&!saving&&p.EffectsEnabled&&p.Quality>0&&p.MotionLevel==0&&p.FxOpacity>0&&((Fx)p.FxMask&World)!=0;
         }
         public Atmosphere(Hub source){
             hub=source;dispatcher=Dispatcher.CurrentDispatcher;shell=Displays.ShellPid;
@@ -180,12 +262,17 @@ namespace Xingyu {
         void ResetDisplay(){
             Pause(true);
             if(hub.Dock!=null&&hub.P.Dock)hub.Dock.Reposition();
-            if(hub.Window!=null&&hub.Window.IsVisible)hub.Window.FitScreen();
+            if(hub.Window!=null&&hub.Window.IsVisible){hub.Window.FitScreen();hub.Window.RefreshPreviewDisplay();}
             Update();
         }
         public void Configure(){
             if(disposed)return;
             failed=false;Pause(true);Update();
+        }
+        public void DesktopShown(){
+            if(disposed||hub.Ending)return;
+            if(paint.Running)foreach(var layer in layers)layer.PlaceOnDesktop();
+            Update();
         }
         void Fail(Exception error){
             failed=true;Pause(true);Files.Log("桌面特效",error);
@@ -199,29 +286,40 @@ namespace Xingyu {
                     shell=pid;Pause(true);hub.ExplorerReady();
                 }
                 var p=hub.P;
-                bool desktop=Displays.DesktopActive(),saving=locked||Displays.PowerSaving;
-                bool full=!desktop&&Displays.Fullscreen();
+                bool saving=locked||Displays.PowerSaving;
+                bool full=Displays.Fullscreen();
                 bool pause=full||saving;
                 if(Motion.Suspended!=pause){
                     Motion.Suspended=pause;
                     if(hub.Window!=null)hub.Window.PowerChanged();
                     if(pause&&hub.Dock!=null)hub.Dock.RestMotion();
                 }
-                bool active=Allowed(p,desktop,full,saving,!failed&&pid!=0&&SystemParameters.ClientAreaAnimation);
-                var step=TimeSpan.FromMilliseconds(p.EffectsEnabled&&p.Quality!=0&&p.MotionLevel==0?690:8500);
+                bool active=Allowed(p,full,saving,!failed&&pid!=0&&Displays.DesktopRoot()!=IntPtr.Zero&&SystemParameters.ClientAreaAnimation);
+                // A zero-delay logon task can run before Explorer owns the desktop.
+                var step=TimeSpan.FromMilliseconds(pid==0?600:(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2?690:8500);
                 if(check.Interval!=step)check.Interval=step;
                 if(!active){Pause(!p.EffectsEnabled||p.Quality==0||saving||full||DateTime.UtcNow-idle>TimeSpan.FromSeconds(16));return;}
-                if(paint.Running)return;
+
                 if(layers.Count==0){
                     int index=0;
                     foreach(var screen in Screen.AllScreens)layers.Add(new DesktopLayer(p,screen,index++));
                 }
-                foreach(var layer in layers)layer.Reveal();
+                long pixels=layers.Sum(layer=>(long)layer.Bounds.Width*layer.Bounds.Height);
+                bool desktop=Displays.DesktopActive();
+                foreach(var layer in layers)layer.ConfigureBudget(desktop,pixels);
+                int fastest=layers.Max(layer=>layer.FrameLimit);
+                EffectiveFps=fastest;EffectiveDensity=Math.Min(p.Density,RenderBudget.Density(desktop,pixels));
+                if(paint.Running){
+                    foreach(var layer in layers){layer.SetPace(fastest);layer.PlaceOnDesktop();}
+                    paint.Start(fastest,p.Quality==EffectField.HighRefresh);return;
+                }
+                foreach(var layer in layers)layer.Reveal(fastest);
                 pointReady=false;down=false;
-                paint.Start(EffectField.Fps(p.Quality));
+                paint.Start(fastest,p.Quality==EffectField.HighRefresh);
             }catch(Exception e){Fail(e);}
         }
         void Pause(bool release){
+            EffectiveFps=EffectiveDensity=0;
             if(paint.Running){idle=DateTime.UtcNow;paint.Stop();}
             foreach(var layer in layers){
                 if(layer.IsVisible){layer.Hide();layer.Field.ClearPointer();}
@@ -231,7 +329,7 @@ namespace Xingyu {
         }
         void Draw(double dt){
             try {
-                if(hub.Ending||!Displays.DesktopActive()||Motion.Suspended||!Motion.Full){Pause(false);return;}
+                if(hub.Ending||Motion.Suspended||!Motion.Full){Pause(false);return;}
 
                 if(((Fx)hub.P.FxMask&Interactive)!=0){
                     Displays.PointI cursor;bool pressed;
@@ -242,7 +340,7 @@ namespace Xingyu {
                         pointReady=false;foreach(var layer in layers)layer.Field.ForgetPointer();
                     }
                 }
-                foreach(var layer in layers)layer.Field.Step(dt);
+                foreach(var layer in layers)layer.Step(dt);
             }catch(Exception e){Fail(e);}
         }
         public void Dispose(){

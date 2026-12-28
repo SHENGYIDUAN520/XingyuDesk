@@ -6,7 +6,7 @@ using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace Xingyu {
-    // No scheduled task or service. The optional guard only waits for the lifetime of a
+    // The icon guard uses no scheduled task or service. It only waits for the lifetime of a
     // session in which this instance actually changed the desktop's visibility flag.
     static class Bootstrap {
         [STAThread] public static int Main(string[] args) {

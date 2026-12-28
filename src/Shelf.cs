@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,17 +12,25 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Windows.Media.Animation;
 namespace Xingyu {
-    sealed class Shelf:Window {
+    sealed partial class Shelf:Window {
         readonly Hub hub;
         readonly Border surface;
+        readonly AudioStrip audioStrip;
         readonly DispatcherTimer check;
+        readonly DispatcherTimer settle;
+        readonly WinEventProc onForeground;
+        IntPtr foregroundHook;
+        int shellPid;
+        bool queued;
+        DateTime settleUntil;
         IntPtr hwnd;
         bool wasDesktop,wasPlaced;
         Rect work;
         System.Drawing.Rectangle monitorArea;
-        double designedWidth,designedHeight;
-        [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr handle,StringBuilder name,int size);
+        double designedWidth,designedHeight,bottom,topInset=28;
+        delegate void WinEventProc(IntPtr hook,uint kind,IntPtr window,int objectId,int childId,uint thread,uint time);
+        [DllImport("user32.dll",SetLastError=true)]static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint process,uint thread,uint flags);
+        [DllImport("user32.dll")]static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
         [DllImport("user32.dll")]static extern int SetWindowLong(IntPtr h,int index,int value);
         [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
@@ -32,11 +39,6 @@ namespace Xingyu {
         [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int how);
         [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(POINT point);
         [StructLayout(LayoutKind.Sequential)]struct POINT {public int X,Y;}
-        static bool IsDesktop() {
-            IntPtr handle=GetForegroundWindow();if(handle==IntPtr.Zero)return false;
-            var buffer=new StringBuilder(96);GetClassName(handle,buffer,buffer.Capacity);
-            string n=buffer.ToString();return n=="WorkerW"||n=="Progman"||n=="SHELLDLL_DefView";
-        }
         public Shelf(Hub h) {
             hub=h;Title="星屿启动栏";ShowInTaskbar=false;ShowActivated=false;
             WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
@@ -45,7 +47,11 @@ namespace Xingyu {
             surface=UI.Box(null,null,24);
             surface.MouseMove+=Follow;
             surface.MouseLeave+=delegate{Leave();};
-            Content=surface;
+            if(hub.Demo)Content=surface;
+            else{
+                audioStrip=new AudioStrip{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
+                Content=UI.Layers(surface,audioStrip);
+            }
             MouseRightButtonUp+=delegate(object s,MouseButtonEventArgs e){
                 if(e.Handled)return;
                 var m=DockMenu();m.PlacementTarget=surface;m.Placement=PlacementMode.MousePoint;m.IsOpen=true;e.Handled=true;
@@ -54,14 +60,61 @@ namespace Xingyu {
                 hwnd=new WindowInteropHelper(this).Handle;
                 int style=GetWindowLong(hwnd,-20);
                 SetWindowLong(hwnd,-20,(style|0x80|0x08000000)&~0x40000);
+                SetWindowLong(hwnd,-16,GetWindowLong(hwnd,-16)&~0x20000); // no WS_MINIMIZEBOX
                 HwndSource.FromHwnd(hwnd).AddHook(Hook);
             };
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;hub.ToggleDock();}};
             check=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(850)};
-            check.Tick+=delegate{EnsureVisible();};
-            IsVisibleChanged+=delegate{if(!hub.Demo&&IsVisible)check.Start();else check.Stop();};
+            check.Tick+=delegate{WatchDesktop();EnsureVisible();};
+            settle=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(33)};
+            settle.Tick+=delegate{
+                if(!IsVisible||hub.Ending||!hub.P.Dock||!Displays.DesktopActive()||DateTime.UtcNow>=settleUntil){settle.Stop();return;}
+                EnsureVisible();
+            };
+            onForeground=ForegroundChanged;
+            IsVisibleChanged+=delegate{
+                if(!hub.Demo&&IsVisible){WatchDesktop();check.Start();}
+                else StopMonitoring();
+            };
+            Closed+=delegate{StopMonitoring();hwnd=IntPtr.Zero;};
+        }
+        void WatchDesktop(){
+            int pid=Displays.ShellPid;
+            if(pid==shellPid&&foregroundHook!=IntPtr.Zero)return;
+            if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
+            shellPid=pid;
+            // EVENT_SYSTEM_FOREGROUND, Explorer alone, delivered on this UI thread.
+            foregroundHook=pid==0?IntPtr.Zero:SetWinEventHook(3,3,IntPtr.Zero,onForeground,(uint)pid,0,0);
+        }
+        public void StopMonitoring(){
+            check.Stop();settle.Stop();
+            if(audioStrip!=null)audioStrip.SetActive(false);
+            if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
+            foregroundHook=IntPtr.Zero;shellPid=0;
+        }
+        void ForegroundChanged(IntPtr hook,uint kind,IntPtr window,int objectId,int childId,uint thread,uint time){
+            if(hook==foregroundHook&&Displays.DesktopActive())QueueRepair();
+        }
+        void QueueRepair(){
+            if(queued||hub.Ending||Dispatcher.HasShutdownStarted)return;
+            queued=true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Send,new Action(delegate{
+                queued=false;
+                if(!IsVisible||!hub.P.Dock||hub.Ending)return;
+                EnsureVisible(true);
+                // Explorer can complete the z-order change after its foreground event.
+                settleUntil=DateTime.UtcNow.AddMilliseconds(900);
+                settle.Stop();settle.Start();
+            }));
+        }
+        internal static bool MinimizeRequest(int msg,long command){
+            return msg==0x0112&&(command&0xFFF0)==0xF020; // WM_SYSCOMMAND / SC_MINIMIZE
         }
         IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool done){
+            if(!hub.Ending&&hub.P.Dock){
+                if(MinimizeRequest(msg,w.ToInt64())){done=true;return IntPtr.Zero;}
+                if(msg==0x0005&&w.ToInt64()==1)QueueRepair(); // WM_SIZE / SIZE_MINIMIZED
+            }
             if(msg==0x7E||msg==0x1A||msg==0x02E0)Dispatcher.BeginInvoke(new Action(Position));
             if(msg==0x21){done=true;return new IntPtr(3);}
             return IntPtr.Zero;
@@ -71,12 +124,12 @@ namespace Xingyu {
             if(!IsVisible){Show();wasPlaced=false;PreviewMotion();}
             Position();
             if(!wasPlaced&&hwnd!=IntPtr.Zero){
-                wasDesktop=IsDesktop();
-                SetWindowPos(hwnd,wasDesktop?IntPtr.Zero:new IntPtr(1),0,0,0,0,0x0013);
+                wasDesktop=Displays.AboveDesktop(hwnd);
+                if(!wasDesktop)SetWindowPos(hwnd,new IntPtr(1),0,0,0,0,0x0013);
                 wasPlaced=true;
             }
         }
-        public void RestMotion(){Leave();}
+        public void RestMotion(){Leave();UpdateAudio();}
         public void Reposition(){wasPlaced=false;Position();Display();}
         void Position(){
             if(hub.Demo||designedWidth<1)return;
@@ -84,40 +137,55 @@ namespace Xingyu {
             monitorArea=screen.WorkingArea;
             double dpi=Displays.Scale(screen);
             work=new Rect(monitorArea.Left/dpi,monitorArea.Top/dpi,monitorArea.Width/dpi,monitorArea.Height/dpi);
-            double scale=Math.Max(.2,Math.Min(1,(work.Width-10)/designedWidth));
-            Width=designedWidth*scale;Height=designedHeight*scale;
-            surface.LayoutTransform=scale<.999?new ScaleTransform(scale,scale):Transform.Identity;
+            FitToWidth(work.Width);
             var bounds=Displays.Place(monitorArea,Width,Height,dpi,Math.Max(0,hub.P.Gap-16),false);
             Displays.Position(this,bounds,dpi);
+        }
+        void FitToWidth(double available){
+            double scale=Math.Max(.2,Math.Min(1,(available-10)/designedWidth));
+            Width=designedWidth*scale;Height=designedHeight*scale;
+            // A LayoutTransform does not include the outer margin. Scale that space
+            // too so a full row on a narrow/high-DPI screen keeps its glass height.
+            surface.Margin=new Thickness(18*scale,topInset*scale,18*scale,bottom*scale);
+            surface.LayoutTransform=scale<1?new ScaleTransform(scale,scale):Transform.Identity;
+            if(audioStrip!=null){
+                audioStrip.Width=Math.Max(1,(Width-36*scale)*hub.P.AudioWidth/100d);
+                audioStrip.Height=hub.P.AudioHeight*scale;audioStrip.Margin=new Thickness(0,2*scale,0,0);
+                audioStrip.Configure(hub.P.AudioStyle,hub.P.AudioSensitivity,hub.P.AudioCycle);
+                audioStrip.Visibility=hub.P.AudioBars?Visibility.Visible:Visibility.Collapsed;
+            }
         }
         bool IsFrontAtCenter(){
             if(!IsVisible||hwnd==IntPtr.Zero||ActualWidth<=0||ActualHeight<=0)return false;
             try {
-                var pt=PointToScreen(new Point(ActualWidth/2,ActualHeight/2));
+                var pt=surface.PointToScreen(new Point(surface.ActualWidth/2,surface.ActualHeight/2));
                 return WindowFromPoint(new POINT{X=(int)pt.X,Y=(int)pt.Y})==hwnd;
             }catch{return false;}
         }
-        void EnsureVisible(){
+        void UpdateAudio(){
+            if(audioStrip!=null)audioStrip.SetActive(IsVisible&&!hub.Ending&&hub.P.Dock&&AudioStrip.Allowed(hub.P,Displays.Fullscreen(),Displays.PowerSaving||Motion.Suspended,SystemParameters.ClientAreaAnimation));
+        }
+        void EnsureVisible(bool foregroundEvent=false){
+            UpdateAudio();
             if(!IsVisible||hwnd==IntPtr.Zero||!hub.P.Dock||hub.Ending)return;
-            bool desktop=IsDesktop();
+            bool desktop=Displays.DesktopActive();
+            if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
             if(desktop&&monitorArea!=Displays.ScreenFor(hub.P.Display,false).WorkingArea)Position();
-            if(desktop&&(!wasDesktop||IsIconic(hwnd)||!IsWindowVisible(hwnd)||!IsFrontAtCenter())){
-                if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4);
-                SetWindowPos(hwnd,IntPtr.Zero,0,0,0,0,0x0053);
-            }
-            bool returned=desktop&&!wasDesktop;
+            bool returned=desktop&&(foregroundEvent||!wasDesktop);
+            if(desktop&&!IsFrontAtCenter())Displays.AboveDesktop(hwnd);
             wasDesktop=desktop;
-            if(returned&&hub.Air!=null)hub.Air.Update();
+            if(returned&&hub.Air!=null)hub.Air.DesktopShown();
         }
         public object Measurement(){
-            return new {visible=IsVisible,shown=IsWindowVisible(hwnd),minimized=IsIconic(hwnd),desktopActive=IsDesktop(),hit=IsFrontAtCenter(),
-                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.Pins.Count,topmost=Topmost};
+            return new {visible=IsVisible,shown=IsWindowVisible(hwnd),minimized=IsIconic(hwnd),desktopActive=Displays.DesktopActive(),hit=IsFrontAtCenter(),watching=foregroundHook!=IntPtr.Zero,
+                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.Pins.Count,topmost=Topmost,audioEnabled=hub.P.AudioBars,audioConnected=audioStrip!=null&&audioStrip.Connected};
         }
         ContextMenu DockMenu() {
             var menu=new ContextMenu();
             menu.Items.Add(UI.Item("打开应用库",UI.Apps,delegate{hub.Show("首页");}));
             menu.Items.Add(UI.Item("游戏库",UI.Game,delegate{hub.Show("游戏库");}));
             menu.Items.Add(UI.Item("管理启动栏",UI.Pin,delegate{hub.Show("启动栏");}));
+            menu.Items.Add(UI.Item(hub.P.AudioBars?"关闭音频律动条":"开启音频律动条","\uE189",delegate{hub.P.AudioBars=!hub.P.AudioBars;hub.Changed(null);UpdateAudio();}));
             menu.Items.Add(UI.Item("立即同步",UI.Refresh,delegate{hub.Sync.Run(true);}));
             UI.Split(menu);
             menu.Items.Add(UI.Item("桌面文件",UI.Folder,delegate{hub.OpenFolder(Files.Desktop);}));
@@ -136,11 +204,12 @@ namespace Xingyu {
         sealed class Cell {
             public ScaleTransform Zoom=new ScaleTransform(1,1);
             public TranslateTransform Lift=new TranslateTransform();
-            public FrameworkElement Halo,Line;
+            public FrameworkElement Halo,Line,Glyph,Slot;
             public double Amount;
         }
         readonly List<Cell> cells=new List<Cell>();
         double pitch,iconSize;
+        FrameworkElement pinRow;
         FrameworkElement lights;
         TranslateTransform lightX;
         bool tracking;
@@ -149,22 +218,56 @@ namespace Xingyu {
             double s=Math.Cos(x*Math.PI/2);
             return s*s;
         }
+        // Work in the glass panel's coordinates. Account for layout rounding,
+        // fit-to-screen scaling and a physical-pixel allowance for antialiasing.
+        void Limits(Cell c,out double growth,out double lift){
+            var glyph=c.Glyph;
+            double w=glyph.ActualWidth,h=glyph.ActualHeight;
+            double halfW=(w>0?w:iconSize)/2,halfH=(h>0?h:iconSize)/2;
+            double panelWidth=surface.ActualWidth>0?surface.ActualWidth:designedWidth-36;
+            double panelHeight=surface.ActualHeight>0?surface.ActualHeight:iconSize+34;
+            Point center=new Point(panelWidth/2,panelHeight/2);
+            if(w>0&&h>0&&glyph.IsArrangeValid){
+                // Exclude the current animated transform when measuring its resting center.
+                var parent=(UIElement)VisualTreeHelper.GetParent(glyph);
+                Vector offset=VisualTreeHelper.GetOffset(glyph);
+                center=parent.TranslatePoint(new Point(offset.X+halfW,offset.Y+halfH),surface);
+            }
+            var dpi=VisualTreeHelper.GetDpi(surface);
+            double pixelsPerDip=Math.Max(.2,Math.Min(dpi.DpiScaleX,dpi.DpiScaleY)*surface.LayoutTransform.Value.M11);
+            double inset=Math.Max(3.5,1.5+2.5/pixelsPerDip);
+            double slot=c.Slot.ActualWidth>0?c.Slot.ActualWidth:pitch;
+            double side=Math.Min(slot/2-inset*.7,Math.Min(center.X,panelWidth-center.X)-inset);
+            double up=Math.Max(0,center.Y-halfH-inset);
+            double down=Math.Max(0,panelHeight-center.Y-halfH-inset);
+            // Reserve at least a third of the headroom for lift. Every intermediate
+            // scale/lift pair fits even when an animation reverses mid-flight.
+            growth=Math.Max(0,Math.Min(.405,Math.Min(side/halfW-1,Math.Min(up*.64,down)/halfH)));
+            lift=Math.Max(0,Math.Min(halfH*.96,up-halfH*growth));
+        }
         internal void PointAt(double x,bool immediate=false){
-            bool over=x>=0&&x<=cells.Count*pitch&&((Motion.Full&&hub.P.Has(Fx.Dock))||immediate);
+            double span=pinRow!=null&&pinRow.ActualWidth>0?pinRow.ActualWidth:cells.Count*pitch;
+            bool over=x>=0&&x<=span&&((Motion.Full&&hub.P.Has(Fx.Dock))||immediate);
+            double k=hub.P.Strength(Fx.Dock)/100d;
             for(int i=0;i<cells.Count;i++){
                 var c=cells[i];
-                double a=over?Weight(x/pitch-i-.5):0;
+                double a=over?Weight(x*cells.Count/span-i-.5):0;
                 if(!immediate&&Math.Abs(c.Amount-a)<.024&&a>0)continue;
                 if(!immediate&&a==0&&c.Amount==0)continue;
                 c.Amount=a;
-                double k=hub.P.Strength(Fx.Dock)/100d;
-                double scale=1+a*.405*k,y=-a*iconSize*.48*k;
+                double growth=0,lift=0;
+                if(a>0)Limits(c,out growth,out lift);
+                double scale=1+a*k*growth,y=-a*k*lift;
                 if(immediate){
+                    c.Zoom.BeginAnimation(ScaleTransform.ScaleXProperty,null);
+                    c.Zoom.BeginAnimation(ScaleTransform.ScaleYProperty,null);
+                    c.Lift.BeginAnimation(TranslateTransform.YProperty,null);
                     c.Zoom.ScaleX=c.Zoom.ScaleY=scale;c.Lift.Y=y;c.Halo.Opacity=a;c.Line.Opacity=a;
                 }else{
                     int ms=a>0?155:256;
-                    Motion.Scale(c.Zoom,scale,ms,true);
-                    Motion.Move(c.Lift,TranslateTransform.YProperty,y,ms,true);
+                    // Spring only on return. A BackEase on entry would overshoot the limit.
+                    Motion.Scale(c.Zoom,scale,ms,a==0);
+                    Motion.Move(c.Lift,TranslateTransform.YProperty,y,ms,a==0);
                     Motion.Fade(c.Halo,a,ms);Motion.Fade(c.Line,a,ms);
                 }
             }
@@ -177,8 +280,9 @@ namespace Xingyu {
             foreach(var c in cells){
                 var a=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
                 int wait=45*i++;
+                double growth,lift;Limits(c,out growth,out lift);
                 a.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait))));
-                a.KeyFrames.Add(new EasingDoubleKeyFrame(-.1*hub.P.Strength(Fx.Dock),KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait+170)),Motion.Ease()));
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(-Math.Min(10,lift)*hub.P.Strength(Fx.Dock)/100d,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait+170)),Motion.Ease()));
                 a.KeyFrames.Add(new EasingDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait+440)),Motion.Ease(true)));
                 c.Lift.BeginAnimation(TranslateTransform.YProperty,a);
             }
@@ -204,26 +308,30 @@ namespace Xingyu {
             pitch=unit;iconSize=size;
             var row=UI.Row();row.HorizontalAlignment=HorizontalAlignment.Center;
             var logo=Icons.Image(Icons.Logo,size+1);
-            var logoButton=Fit(UI.Btn(UI.Center(UI.Row(logo,UI.Margin(UI.T("应用库",14,UI.White,true),10,0,3))),delegate{hub.Show("首页");},"打开应用库"+(hub.Hotkey==""?"":"  ·  "+hub.Hotkey)),size+77,inside);
+            var logoButton=Fit(UI.Btn(UI.Center(hub.P.DockLabels? (FrameworkElement)UI.Row(logo,UI.Margin(UI.T("应用库",14,UI.White,true),10,0,3)):logo),delegate{hub.Show("首页");},"打开应用库"+(hub.Hotkey==""?"":"  ·  "+hub.Hotkey)),hub.P.DockLabels?size+77:unit,inside);
             UI.Animate(logoButton,logo,1.16);row.Children.Add(logoButton);
             var game=UI.Glyph(UI.Game,23,"#CCC0FF");
-            var display=Fit(UI.Btn(UI.Center(UI.Row(game,UI.Margin(UI.T("游戏",14,"#F0EBFF",true),7))),delegate{hub.Show("游戏库");},"打开游戏库"),81,inside);
+            var display=Fit(UI.Btn(UI.Center(hub.P.DockLabels? (FrameworkElement)UI.Row(game,UI.Margin(UI.T("游戏",14,"#F0EBFF",true),7)):game),delegate{hub.Show("游戏库");},"打开游戏库"),hub.P.DockLabels?81:unit,inside);
             UI.Animate(display,game,1.19);row.Children.Add(display);
             row.Children.Add(Divider(size));
             var pins=hub.Pins;
-            var rail=UI.Row();rail.Background=Brushes.Transparent;
+            var rail=UI.Row();pinRow=rail;rail.Background=Brushes.Transparent;
             foreach(var e in pins) {
                 var entry=e;var cell=new Cell();
                 var img=UI.Center(UI.AppIcon(e,size));
                 var move=new TransformGroup();move.Children.Add(cell.Zoom);move.Children.Add(cell.Lift);
                 img.RenderTransformOrigin=new Point(.5,.5);img.RenderTransform=move;
-                var halo=UI.Size(UI.Box(null,null,20),unit+5,inside);
+                var halo=UI.Box(null,null,20);halo.Margin=new Thickness(1,7,1,7);
                 halo.Background=UI.Glow("#83498BFF");halo.Opacity=0;
                 var line=UI.Size(UI.Box(null,"#ACF1FF",2),14,3);
-                line.VerticalAlignment=VerticalAlignment.Bottom;line.Margin=new Thickness(0,0,0,1);line.Opacity=0;
+                line.VerticalAlignment=VerticalAlignment.Bottom;line.Margin=new Thickness(0,0,0,9);line.Opacity=0;
                 cell.Halo=halo;cell.Line=line;cells.Add(cell);
-                var layers=UI.Layers(halo,img,line);layers.IsHitTestVisible=false;layers.Height=inside-2;layers.Width=unit-2;
-                var b=Fit(UI.Btn(layers,delegate{hub.Launch(entry);},e.Title(hub.P)),unit,inside);
+                // Fractional DPI can give a fixed-height Grid an implicit layout clip.
+                // Give the glyph the full safe height instead of cropping its transform.
+                var layers=UI.Layers(halo,img,line);layers.IsHitTestVisible=false;
+                var b=Fit(UI.Btn(layers,delegate{hub.Launch(entry);},e.Title(hub.P)),unit,bar-4);
+                b.VerticalContentAlignment=VerticalAlignment.Stretch;
+                cell.Glyph=img;cell.Slot=b;
                 UI.Context(b,()=>hub.AppMenu(entry));rail.Children.Add(b);
             }
             rail.MouseMove+=delegate(object o,MouseEventArgs e){PointAt(e.GetPosition(rail).X);};
@@ -273,10 +381,9 @@ namespace Xingyu {
             }
             surface.Child=UI.Layers(backing,new Frost(true,radius),glass,row);
             surface.CornerRadius=new CornerRadius(radius);
-            double bottom=Math.Min(16,Math.Max(3,hub.P.Gap));
-            surface.Margin=new Thickness(18,28,18,bottom);
-            designedWidth=barWidth+36;designedHeight=bar+28+bottom;
-            Width=designedWidth;Height=designedHeight;Position();
+            bottom=Math.Min(16,Math.Max(3,hub.P.Gap));
+            topInset=AudioStrip.TopInset(hub.P.AudioBars,hub.P.AudioHeight);designedWidth=barWidth+36;designedHeight=bar+topInset+bottom;
+            if(hub.Demo)FitToWidth(designedWidth+10);else{Position();UpdateAudio();}
         }
     }
 }

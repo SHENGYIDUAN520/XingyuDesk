@@ -1,0 +1,291 @@
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Xingyu {
+    // In-memory mono spectrum. No audio file, microphone, network or playback.
+    sealed class SpectrumAnalyzer {
+        internal const int Bands=48, Size=4096;
+        readonly double[] ring=new double[Size], re=new double[Size], im=new double[Size], window=new double[Size];
+        int write,count;
+        public SpectrumAnalyzer(){for(int n=0;n<Size;n++)window[n]=.5-.5*Math.Cos(2*Math.PI*n/(Size-1));}
+        public void Add(double value){ring[write]=Math.Max(-1,Math.Min(1,double.IsNaN(value)?0:value));write=(write+1)%Size;count=Math.Min(count+1,Size);}
+        public void Clear(){Array.Clear(ring,0,ring.Length);write=count=0;}
+        internal static double Edge(int n,int rate){return 45*Math.Pow(Math.Min(16000,rate*.46)/45.0,n/(double)Bands);}
+        public double[] Measure(int rate){
+            var result=new double[Bands];if(count<Size/2||rate<8000)return result;
+            int start=(write-count+Size)%Size,offset=Size-count;
+            for(int i=0;i<Size;i++){re[i]=(i<offset?0:ring[(start+i-offset)%Size])*window[i];im[i]=0;}
+            for(int i=1,j=0;i<Size;i++){
+                int bit=Size>>1;for(; (j&bit)!=0;bit>>=1)j^=bit;j^=bit;
+                if(i<j){double t=re[i];re[i]=re[j];re[j]=t;}
+            }
+            for(int len=2;len<=Size;len<<=1){
+                double a=-2*Math.PI/len,cr=Math.Cos(a),ci=Math.Sin(a);
+                for(int i=0;i<Size;i+=len){
+                    double wr=1,wi=0;
+                    for(int j=0;j<len/2;j++){
+                        int u=i+j,v=u+len/2;double x=re[v]*wr-im[v]*wi,y=re[v]*wi+im[v]*wr;
+                        re[v]=re[u]-x;im[v]=im[u]-y;re[u]+=x;im[u]+=y;
+                        double t=wr*cr-wi*ci;wi=wr*ci+wi*cr;wr=t;
+                    }
+                }
+            }
+            for(int n=0;n<Bands;n++){
+                int lo=Math.Max(1,(int)Math.Floor(Edge(n,rate)*Size/rate));
+                int hi=Math.Min(Size/2-1,Math.Max(lo,(int)Math.Ceiling(Edge(n+1,rate)*Size/rate)-1));
+                double maximum=0;
+                for(int k=lo;k<=hi;k++)maximum=Math.Max(maximum,Math.Sqrt(re[k]*re[k]+im[k]*im[k])*4/Size);
+                // Logarithmic falloff gives quiet music a visible response; reject inaudible noise.
+                result[n]=Math.Max(0,Math.Min(1,(20*Math.Log10(Math.Max(1e-7,maximum))+56)/50));
+            }
+            return result;
+        }
+    }
+    sealed class AudioSpectrum:IDisposable {
+        [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface Devices {
+            [PreserveSig]int EnumAudioEndpoints(int flow,uint mask,out IntPtr collection);
+            [PreserveSig]int GetDefaultAudioEndpoint(int flow,int role,out Device device);
+        }
+        [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface Device {
+            [PreserveSig]int Activate(ref Guid iid,uint clsctx,IntPtr parameters,[MarshalAs(UnmanagedType.IUnknown)]out object result);
+            [PreserveSig]int OpenPropertyStore(uint access,out IntPtr store);
+            [PreserveSig]int GetId(out IntPtr id);
+        }
+        [ComImport,Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface Client {
+            [PreserveSig]int Initialize(int mode,uint flags,long duration,long period,IntPtr format,IntPtr session);
+            [PreserveSig]int GetBufferSize(out uint frames);
+            [PreserveSig]int GetStreamLatency(out long latency);
+            [PreserveSig]int GetCurrentPadding(out uint frames);
+            [PreserveSig]int IsFormatSupported(int mode,IntPtr format,out IntPtr closest);
+            [PreserveSig]int GetMixFormat(out IntPtr format);
+            [PreserveSig]int GetDevicePeriod(out long standard,out long minimum);
+            [PreserveSig]int Start();
+            [PreserveSig]int Stop();
+            [PreserveSig]int Reset();
+            [PreserveSig]int SetEventHandle(IntPtr h);
+            [PreserveSig]int GetService(ref Guid iid,[MarshalAs(UnmanagedType.IUnknown)]out object result);
+        }
+        [ComImport,Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface Capture {
+            [PreserveSig]int GetBuffer(out IntPtr data,out uint frames,out uint flags,out ulong devicePosition,out ulong time);
+            [PreserveSig]int ReleaseBuffer(uint frames);
+            [PreserveSig]int GetNextPacketSize(out uint frames);
+        }
+        // Read-only volume/mute query. The setter slots are never called.
+        [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface Volume {
+            [PreserveSig]int Register(IntPtr callback);
+            [PreserveSig]int Unregister(IntPtr callback);
+            [PreserveSig]int ChannelCount(out uint channels);
+            [PreserveSig]int SetMaster(float level,IntPtr context);
+            [PreserveSig]int SetMasterScalar(float level,IntPtr context);
+            [PreserveSig]int GetMaster(out float level);
+            [PreserveSig]int GetMasterScalar(out float level);
+            [PreserveSig]int SetChannel(uint channel,float level,IntPtr context);
+            [PreserveSig]int SetChannelScalar(uint channel,float level,IntPtr context);
+            [PreserveSig]int GetChannel(uint channel,out float level);
+            [PreserveSig]int GetChannelScalar(uint channel,out float level);
+            [PreserveSig]int SetMute([MarshalAs(UnmanagedType.Bool)]bool muted,IntPtr context);
+            [PreserveSig]int GetMute([MarshalAs(UnmanagedType.Bool)]out bool muted);
+        }
+        static readonly Guid EnumeratorId=new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        static readonly double[] Silent=new double[SpectrumAnalyzer.Bands];
+        volatile bool stop,connected;
+        volatile double[] latest=Silent;
+        readonly Thread worker;
+        public bool Connected{get{return connected;}}
+        public double[] Levels{get{return latest;}}
+        public AudioSpectrum(){
+            worker=new Thread(Work){IsBackground=true,Name="Audio spectrum",Priority=ThreadPriority.BelowNormal};
+            worker.SetApartmentState(ApartmentState.MTA);worker.Start();
+        }
+        static void OK(int hr){if(hr<0)Marshal.ThrowExceptionForHR(hr);}
+        static void Release(object value){if(value!=null&&Marshal.IsComObject(value))try{Marshal.ReleaseComObject(value);}catch{}}
+        static string Id(Device device){
+            IntPtr p;OK(device.GetId(out p));try{return Marshal.PtrToStringUni(p);}finally{Marshal.FreeCoTaskMem(p);}
+        }
+        bool Wait(int ms){for(int t=0;t<ms&&!stop;t+=25)Thread.Sleep(Math.Min(25,ms-t));return !stop;}
+        void Work(){
+            while(!stop){
+                try{Run();}
+                catch(Exception e){if(!stop)Files.Log("系统音频律动",e);}
+                finally{connected=false;latest=Silent;}
+                Wait(1200);
+            }
+        }
+        void Run(){
+            Devices devices=null;Device device=null;Client client=null;Capture capture=null;Volume volume=null;
+            IntPtr format=IntPtr.Zero;bool started=false;
+            try{
+                devices=(Devices)Activator.CreateInstance(Type.GetTypeFromCLSID(EnumeratorId,true));
+                OK(devices.GetDefaultAudioEndpoint(0,1,out device)); // render / multimedia
+                string id=Id(device);object obj;Guid iid=typeof(Client).GUID;
+                OK(device.Activate(ref iid,23,IntPtr.Zero,out obj));client=(Client)obj;
+                try{iid=typeof(Volume).GUID;OK(device.Activate(ref iid,23,IntPtr.Zero,out obj));volume=(Volume)obj;}catch{}
+                OK(client.GetMixFormat(out format));
+                int tag=Marshal.ReadInt16(format,0)&65535,channels=Marshal.ReadInt16(format,2)&65535,
+                    rate=Marshal.ReadInt32(format,4),align=Marshal.ReadInt16(format,12)&65535,bits=Marshal.ReadInt16(format,14)&65535;
+                if(tag==65534&&Marshal.ReadInt16(format,16)>=22)tag=Marshal.ReadInt32(format,24);
+                int bytes=bits/8;
+                if(channels<1||channels>32||rate<8000||rate>384000||align<channels*bytes||
+                    !((tag==3&&bits==32)||(tag==1&&(bits==16||bits==24||bits==32||bits==8))))
+                    throw new NotSupportedException("Unsupported playback format");
+                // Shared playback endpoint, loopback, 100ms buffer. No input endpoint is opened.
+                OK(client.Initialize(0,0x00020000,1000000,0,format,IntPtr.Zero));
+                iid=typeof(Capture).GUID;OK(client.GetService(ref iid,out obj));capture=(Capture)obj;
+                OK(client.Start());started=true;connected=true;
+                var fft=new SpectrumAnalyzer();byte[] packet=new byte[0];
+                var watch=System.Diagnostics.Stopwatch.StartNew();long last=0,nextDevice=0;
+                while(!stop){
+                    uint ready;int drained=0;
+                    while(!stop&&drained++<128){
+                        OK(capture.GetNextPacketSize(out ready));if(ready==0)break;
+                        IntPtr data;uint frames,flags;ulong pos,time;
+                        OK(capture.GetBuffer(out data,out frames,out flags,out pos,out time));
+                        try{
+                            if(frames==0)continue;
+                            bool silent=(flags&2)!=0||data==IntPtr.Zero;
+                            int total=checked((int)frames*align);
+                            if(total>16*1024*1024)throw new InvalidOperationException("Audio packet too large");
+                            if(!silent){if(packet.Length<total)packet=new byte[total];Marshal.Copy(data,packet,0,total);}
+                            for(int n=0;n<(int)frames;n++){
+                                double sample=0;
+                                if(!silent){
+                                    int first=n*align;
+                                    for(int c=0;c<channels;c++)sample+=ReadSample(packet,first+c*bytes,tag,bits);
+                                    sample/=channels;
+                                }
+                                fft.Add(sample);
+                            }
+                            last=watch.ElapsedMilliseconds;
+                        }finally{OK(capture.ReleaseBuffer(frames));}
+                    }
+                    if(watch.ElapsedMilliseconds-last>180){fft.Clear();latest=Silent;}
+                    else{
+                        bool muted=false;float gain=1;
+                        if(volume!=null){
+                            try{if(volume.GetMute(out muted)<0)muted=false;float actual;if(volume.GetMasterScalar(out actual)>=0)gain=actual;}catch{}
+                        }
+                        latest=muted||gain<.005?Silent:fft.Measure(rate);
+                    }
+                    if(watch.ElapsedMilliseconds>=nextDevice){
+                        nextDevice=watch.ElapsedMilliseconds+1800;Device current=null;
+                        try{OK(devices.GetDefaultAudioEndpoint(0,1,out current));if(Id(current)!=id)break;}finally{Release(current);}
+                    }
+                    Wait(28);
+                }
+                Array.Clear(packet,0,packet.Length);fft.Clear();
+            }finally{
+                if(started)try{client.Stop();}catch{}
+                if(format!=IntPtr.Zero)Marshal.FreeCoTaskMem(format);
+                Release(capture);Release(volume);Release(client);Release(device);Release(devices);
+            }
+        }
+        internal static double ReadSample(byte[] b,int offset,int tag,int bits){
+            if(tag==3)return BitConverter.ToSingle(b,offset);
+            if(bits==8)return (b[offset]-128)/128.0;
+            if(bits==16)return BitConverter.ToInt16(b,offset)/32768.0;
+            if(bits==32)return BitConverter.ToInt32(b,offset)/2147483648.0;
+            int n=b[offset]|(b[offset+1]<<8)|(b[offset+2]<<16);if((n&0x800000)!=0)n|=unchecked((int)0xFF000000);
+            return n/8388608.0;
+        }
+        public void Dispose(){stop=true;latest=Silent;}
+    }
+    // One lightweight drawing surface and cached vector brushes. No effects on a full-screen layer.
+    sealed class AudioStrip:FrameworkElement,IDisposable {
+        readonly double[] visual=new double[SpectrumAnalyzer.Bands],peak=new double[SpectrumAnalyzer.Bands],hold=new double[SpectrumAnalyzer.Bands];
+        const int PaletteSteps=144;
+        readonly Brush[] fill=new Brush[PaletteSteps],halo=new Brush[PaletteSteps],caps=new Brush[PaletteSteps];
+        bool cycle;double phase;internal int PalettePhase{get{return (int)phase;}}
+        readonly DispatcherTimer pulse=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(33)};
+        AudioSpectrum feed; bool alive; int style=-1; double sensitivity=1;
+        public bool Connected{get{return feed!=null&&feed.Connected;}}
+        internal static bool Allowed(Prefs p,bool fullscreen,bool saving,bool motion){return p.AudioBars&&p.Quality>0&&p.MotionLevel<2&&!fullscreen&&!saving&&motion;}
+        internal static double TopInset(bool enabled,int height){return enabled?Math.Max(28,Math.Max(18,Math.Min(80,height))+6):28;}
+        public AudioStrip(){IsHitTestVisible=false;Focusable=false;Configure(0,100);pulse.Tick+=delegate{if(feed!=null)ShowLevels(feed.Levels);};}
+        static Color Tone(int n,int style){
+            double x=n/(double)(SpectrumAnalyzer.Bands-1);
+            if(style==2){
+                string[] stops={"#60DFFF","#6DFFA7","#F7DE77","#FF9D93","#D99CFF","#788DFF"};
+                double f=x*(stops.Length-1);int k=Math.Min(stops.Length-2,(int)f);
+                return UI.Mix(UI.Parse(stops[k]),UI.Parse(stops[k+1]),f-k);
+            }
+            if(style==1)return UI.Mix(UI.Parse("#73F4D6"),UI.Parse("#D1A4FF"),x);
+            return UI.Mix(UI.Parse("#63DFFF"),UI.Parse("#BC90FF"),x);
+        }
+        static Color CycleTone(int n,int style){
+            string[] colors={"#54DDFF","#7895FF","#C67DFF","#FF79A7","#FFC25A","#6CFDC5","#54DDFF"};
+            double t=n/(double)PaletteSteps*(colors.Length-1);int k=Math.Min(colors.Length-2,(int)t);
+            Color c=UI.Mix(UI.Parse(colors[k]),UI.Parse(colors[k+1]),t-k);
+            return style==2?c:UI.Mix(c,Colors.White,style==1?.21:.10);
+        }
+        public void Configure(int look,int gain,bool animateColors=false){
+            sensitivity=Math.Max(0.5,Math.Min(2.0,gain/100d));
+            look=Math.Max(0,Math.Min(2,look));if(look==style&&cycle==animateColors)return;
+            style=look;cycle=animateColors;
+            for(int n=0;n<(cycle?PaletteSteps:SpectrumAnalyzer.Bands);n++){
+                Color c=cycle?CycleTone(n,style):Tone(n,style);
+                var brush=new LinearGradientBrush(new GradientStopCollection{
+                    new GradientStop(UI.Alpha(UI.Mix(c,Colors.White,.48),246),0),
+                    new GradientStop(UI.Alpha(c,230),.37),
+                    new GradientStop(UI.Alpha(c,142),1)},new Point(.5,0),new Point(.5,1));
+                brush.Freeze();fill[n]=brush;
+                halo[n]=UI.Paint(UI.Alpha(c,23));caps[n]=UI.Paint(UI.Alpha(UI.Mix(c,Colors.White,.58),223));
+            }
+            InvalidateVisual();
+        }
+        void Clear(){Array.Clear(visual,0,visual.Length);Array.Clear(peak,0,peak.Length);Array.Clear(hold,0,hold.Length);InvalidateVisual();}
+        public void SetActive(bool enable){
+            if(alive==enable)return;alive=enable;
+            if(enable){feed=new AudioSpectrum();pulse.Start();}
+            else{pulse.Stop();if(feed!=null)feed.Dispose();feed=null;Clear();}
+        }
+        internal double PeakAt(int n){return peak[n];}
+        internal double CurrentAt(int n){return visual[n];}
+        internal void ShowLevels(double[] levels,bool immediate=false){
+            bool changed=false;
+            for(int n=0;n<visual.Length;n++){
+                double raw=n<levels.Length?Math.Max(0,Math.Min(1,levels[n])):0;
+                double v=raw<.025?0:Math.Min(1,Math.Pow(raw,1.22)*sensitivity),old=visual[n],before=peak[n];
+                visual[n]=immediate?v:old+(v-old)*(v>old?.72:.24);
+                if(visual[n]<.012)visual[n]=0;
+                if(immediate){peak[n]=visual[n];hold[n]=0;}
+                else if(visual[n]>=peak[n]){peak[n]=visual[n];hold[n]=.18;}
+                else if(hold[n]>0)hold[n]-=.033;
+                else peak[n]=Math.Max(visual[n],peak[n]-.038);
+                if(peak[n]<.015)peak[n]=0;
+                changed|=Math.Abs(old-visual[n])>.002||Math.Abs(before-peak[n])>.002;
+            }
+            // Do not spin the palette or render anything when the spectrum is silent.
+            if(cycle&&!immediate&&(visual.Any(v=>v>=.025)||peak.Any(v=>v>=.025))){
+                int previous=PalettePhase;phase=(phase+.85)%PaletteSteps;changed|=previous!=PalettePhase;
+            }
+            if(changed||immediate)InvalidateVisual();
+        }
+        protected override void OnRender(DrawingContext dc){
+            if(ActualWidth<8||ActualHeight<3||visual.All(v=>v<.025)&&peak.All(v=>v<.025))return;
+            double pitch=ActualWidth/visual.Length,w=Math.Max(.7,pitch*.62),radius=Math.Min(w/2,2.4),hmax=Math.Max(1,ActualHeight-3);
+            for(int n=0;n<visual.Length;n++){
+                double v=visual[n],p=peak[n],x=(n+.5)*pitch-w/2;
+                int colorIndex=cycle?(PalettePhase+n*PaletteSteps/visual.Length)%PaletteSteps:n;
+                if(style==1){
+                    double center=ActualHeight*.5, half=hmax*.5;
+                    if(v>.025){double extend=Math.Max(.5,v*half);dc.DrawRoundedRectangle(halo[colorIndex],null,new Rect(x-1,center-extend-.6,w+2,2*extend+1.2),radius,radius);dc.DrawRoundedRectangle(fill[colorIndex],null,new Rect(x,center-extend,w,2*extend),radius,radius);}
+                    if(p>.06){double q=p*half;dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,Math.Max(0,center-q-1.5),w,1.5),.75,.75);dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,Math.Min(ActualHeight-1.5,center+q),w,1.5),.75,.75);}
+                }else{
+                    if(v>.025){double h=1+v*hmax,y=ActualHeight-h;dc.DrawRoundedRectangle(halo[colorIndex],null,new Rect(x-.8,Math.Max(0,y-.8),w+1.6,ActualHeight-Math.Max(0,y-.8)),radius,radius);dc.DrawRoundedRectangle(fill[colorIndex],null,new Rect(x,y,w,h),radius,radius);}
+                    if(p>.06){double y=Math.Max(0,ActualHeight-2-p*hmax);dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,y,w,1.6),.8,.8);}
+                }
+            }
+        }
+        public void Dispose(){SetActive(false);}
+    }
+}

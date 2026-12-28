@@ -70,8 +70,8 @@ namespace Xingyu {
                 lock(gate){delay.Change(Timeout.Infinite,Timeout.Infinite);waiting=new ChangeSet();first=DateTime.MinValue;}
                 return;
             }
-            if(hub.Demo||registry.Any(x=>x.Open))return;
-            registry.Clear();
+            // Each slot independently retries missing keys and failed notifications.
+            if(hub.Demo||registry.Count!=0)return;
             Action<Feeds> notify=feed=>Queue(feed);
             foreach(var hive in new[]{RegistryHive.CurrentUser,RegistryHive.LocalMachine})
             foreach(var view in new[]{RegistryView.Registry64,RegistryView.Registry32}){
@@ -121,11 +121,11 @@ namespace Xingyu {
                 Snapshot next=null;
                 try{
                     var catalog=new Catalog(p,hub.Demo);
-                    if(full)next=catalog.Run();
+                    if(full)next=catalog.Run(old);
                     else{
                         try{next=catalog.Patch(old,changes);full=catalog.FullScan;}
                         catch(Exception error){
-                            Files.Log("增量同步，转完整校验",error);full=true;next=new Catalog(p,hub.Demo).Run();
+                            Files.Log("增量同步，转完整校验",error);full=true;next=new Catalog(p,hub.Demo).Run(old);
                         }
                     }
                 }catch(Exception ex){Files.Log("同步索引",ex);}
@@ -135,11 +135,6 @@ namespace Xingyu {
                     try{
                         if(full)FullCount++;else DeltaCount++;
                         if(next==null||next.Entries.Count==0){hub.ScanFailed("本次未读到应用，已保留上次结果");return;}
-                        if(!next.StoreRead&&old.StoreRead){
-                            next.Entries.AddRange(old.Entries.Where(e=>e.Id.StartsWith("store:")&&!next.Entries.Any(n=>n.Id==e.Id)));
-                            next.Installed.AddRange(old.Installed.Where(x=>x.Kind=="商店应用"&&!next.Installed.Any(y=>y.Kind==x.Kind&&y.Key==x.Key)));next.StoreRead=true;
-                            next.Issues.Add("商店暂时未响应，已保留上次结果");
-                        }
                         if((next.Issues.Contains("系统快捷方式")||next.Issues.Contains("快捷方式")||next.Issues.Contains("本机安装记录"))&&old.Entries.Count>0){
                             next.Entries.AddRange(old.Entries.Where(e=>!String.IsNullOrEmpty(e.Exe)&&File.Exists(e.Exe)&&!next.Entries.Any(n=>n.Id==e.Id)));
                         }

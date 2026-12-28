@@ -20,7 +20,8 @@ namespace Xingyu {
         static int cases;
         static void Measure(DesktopLayer layer,Prefs p,int q,Fx mask,double secs){
             p.Quality=q;p.FxMask=(int)mask;UI.ApplyLook(p);
-            int fps=EffectField.Fps(q);
+            bool sync=q==EffectField.HighRefresh;
+            int fps=EffectField.Fps(q,sync?Displays.RefreshRate(System.Windows.Forms.Screen.PrimaryScreen):0);
             var field=layer.Field;
             var process=Process.GetCurrentProcess();var intervals=new List<double>();double working=0,peak=0;
             var timer=new FramePacer();
@@ -28,14 +29,13 @@ namespace Xingyu {
             var frame=new DispatcherFrame();
             double cpu=process.TotalProcessorTime.TotalMilliseconds;
             var sw=Stopwatch.StartNew();
-            int ticks=0,samples=0;double previous=0;
+            int ticks=0,samples=0;
             field.Presents.Clear();
-            timer.Tick+=delegate{
-                double now=sw.Elapsed.TotalSeconds;
-                field.Step(now-previous);previous=now;ticks++;
+            timer.Tick+=delegate(double dt){
+                field.Step(dt);ticks++;
                 if(ticks%10==0){process.Refresh();working+=process.WorkingSet64;peak=Math.Max(peak,process.WorkingSet64);samples++;}
             };
-            timeout.Tick+=delegate{frame.Continue=false;};timer.Start(fps);timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();timer.Stop();sw.Stop();
+            timeout.Tick+=delegate{frame.Continue=false;};timer.Start(fps,sync);timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();timer.Stop();sw.Stop();
             double time=sw.Elapsed.TotalSeconds;
             process.Refresh();double load=(process.TotalProcessorTime.TotalMilliseconds-cpu)*.1/time/Environment.ProcessorCount;
             for(int i=1;i<field.Presents.Count;i++)intervals.Add((field.Presents[i]-field.Presents[i-1])*1000d/Stopwatch.Frequency);
@@ -65,8 +65,9 @@ namespace Xingyu {
                 Measure(layer,p,1,Fx.Stars,10);
                 Measure(layer,p,2,Fx.Stars,10);
                 Measure(layer,p,3,Fx.Stars|Fx.Snow|Fx.Petals|Fx.Aurora|Fx.Fireflies,10);
+                Measure(layer,p,EffectField.HighRefresh,Fx.Stars,10);
                 layer.Hide();
-                return cases==3?0:1;
+                return cases==4?0:1;
             }finally{layer.Close();app.Shutdown();}
         }
     }

@@ -24,13 +24,31 @@ namespace Xingyu {
         internal void EndTest(){ReleaseRows();debounce.Stop();}
     }
     partial class Preview {
-        static bool Until(Func<bool> complete,int waitMs){
+        internal static bool Until(Func<bool> complete,int waitMs){
             var sw=Stopwatch.StartNew();var frame=new DispatcherFrame();
             var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
             timer.Tick+=delegate{if(complete()||sw.ElapsedMilliseconds>waitMs)frame.Continue=false;};
             timer.Start();Dispatcher.PushFrame(frame);timer.Stop();return complete();
         }
+        static void SoftLightChecks(){
+            var previous=UI.Look;
+            try{
+                var p=new Prefs{Theme=3,Blur=0}; UI.ApplyLook(p);
+                foreach(bool dock in new[]{true,false}){
+                    int w=dock?600:660,h=dock?72:360;
+                    var panel=new Frost(dock,22);
+                    var low=Paint(panel,w,h);var a=new byte[w*h*4];low.CopyPixels(a,w*4,0);
+                    p.Blur=48;UI.ApplyLook(p);
+                    var high=Paint(panel,w,h);var b=new byte[w*h*4];high.CopyPixels(b,w*4,0);
+                    int changed=0;long delta=0;
+                    for(int i=0;i<a.Length;i+=4){int d=Math.Abs(a[i]-b[i])+Math.Abs(a[i+1]-b[i+1])+Math.Abs(a[i+2]-b[i+2]);if(d>=12)changed++;delta+=d;}
+                    Check(changed>w*h/8&&delta>w*h*3,"soft light has a visible pixel-level effect on "+(dock?"dock":"library"));
+                    p.Blur=0;UI.ApplyLook(p);
+                }
+            }finally{UI.ApplyLook(previous);}
+        }
         static void StorageChecks(){
+            SoftLightChecks();
             Files.Data=Path.Combine(target,"profile-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Files.Data);
             File.WriteAllText(Files.Config,"{\"Schema\":2,\"Pins\":[\"local-a\"],\"PinsSet\":true,\"Theme\":2,\"Size\":2,\"Gap\":60,\"FutureField\":\"keep\"}");
@@ -138,10 +156,11 @@ namespace Xingyu {
         static void AnimationChecks(){
             var p=new Prefs{Theme=3,Quality=2,EffectsEnabled=true};
             UI.ApplyLook(p);
-            Check(Atmosphere.Allowed(p,true,false,false,true),"ambient effects allowed on the desktop");
-            Check(!Atmosphere.Allowed(p,false,false,false,true)&&!Atmosphere.Allowed(p,true,true,false,true)&&!Atmosphere.Allowed(p,true,false,true,true),"pause on lost focus, fullscreen and power saver");
+            Check(Atmosphere.Allowed(p,false,false,true),"ambient effects remain on desktop surface while ordinary apps have focus");
+            Check(Displays.BorderedMaximized(true,0x17CF0000)&&!Displays.BorderedMaximized(false,0x17CF0000)&&!Displays.BorderedMaximized(true,unchecked((int)0x90000000)),"maximized framed apps are not mistaken for borderless fullscreen");
+            Check(!Atmosphere.Allowed(p,false,false,false)&&!Atmosphere.Allowed(p,true,false,true)&&!Atmosphere.Allowed(p,false,true,true),"pause when desktop surface unavailable, fullscreen or power saver");
             p.Quality=0;UI.ApplyLook(p);
-            Check(!Motion.Enabled&&!Atmosphere.Allowed(p,true,false,false,true),"global off disables interaction and desktop motion");
+            Check(!Motion.Enabled&&!Atmosphere.Allowed(p,false,false,true),"global off disables interaction and desktop motion");
             p.Quality=2;UI.ApplyLook(p);
             Check(EffectField.Fps(0)==0&&EffectField.Fps(1)==15&&EffectField.Fps(2)==24&&EffectField.Fps(3)==36,"quality frame limits");
             foreach(Fx key in new[]{Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles,Fx.Silk}){
@@ -239,8 +258,51 @@ namespace Xingyu {
                 Check(hub.Sync.Count==0&&hub.Sync.RegistryCount==0,"dispose file and registry notifications");
             }finally{hub.Dispose();}
         }
+        static void AudioChecks(){
+            var fft=new SpectrumAnalyzer();
+            for(int i=0;i<SpectrumAnalyzer.Size;i++)fft.Add(0);
+            Check(fft.Measure(48000).All(v=>v==0),"audio spectrum is hidden on silence");
+            Func<int,int> peak=hz=>{
+                fft.Clear();for(int i=0;i<SpectrumAnalyzer.Size;i++)fft.Add(.7*Math.Sin(2*Math.PI*hz*i/48000));
+                var bands=fft.Measure(48000);return Array.IndexOf(bands,bands.Max());
+            };
+            int low=peak(160),high=peak(4000);
+            Check(high>low+8,"real frequency bands separate low and high test tones");
+            Check(Math.Abs(AudioSpectrum.ReadSample(new byte[]{0,128},0,1,16)+1)<.001&&Math.Abs(AudioSpectrum.ReadSample(new byte[]{0,0,128},0,1,24)+1)<.001&&Math.Abs(AudioSpectrum.ReadSample(BitConverter.GetBytes(.5f),0,3,32)-.5)<.001,"audio sample decoder handles PCM and float formats");
+            var p=new Prefs{AudioBars=true};
+            Check(AudioStrip.Allowed(p,false,false,true)&&!AudioStrip.Allowed(p,true,false,true)&&!AudioStrip.Allowed(p,false,true,true)&&!AudioStrip.Allowed(p,false,false,false),"audio remains on desktop layer with ordinary apps focused, pauses in fullscreen and under power or motion restrictions");
+            Check(!new Prefs().AudioBars&&Json.Read<Prefs>(Json.Write(p)).AudioBars,"audio strip is opt-in and persists");
+            var stylePrefs=Files.Validate(new Prefs{AudioStyle=9,AudioHeight=90,AudioWidth=20,AudioSensitivity=300});
+            Check(SpectrumAnalyzer.Bands==48&&SpectrumAnalyzer.Size==4096&&stylePrefs.AudioStyle==2&&stylePrefs.AudioHeight==80&&stylePrefs.AudioWidth==35&&stylePrefs.AudioSensitivity==200,"48-band analyzer and validated adjustable appearance");
+            Check(AudioStrip.TopInset(true,80)>=86&&AudioStrip.TopInset(false,80)==28&&AudioStrip.TopInset(true,18)>=28,"larger audio strip reserves height without changing the glass bar content");
+            Check(new Prefs().AudioCycle&&!Json.Read<Prefs>(Json.Write(new Prefs{AudioCycle=false})).AudioCycle,"color cycling preference can be disabled and saved");
+            using(var strip=new AudioStrip()){
+                var levels=new double[SpectrumAnalyzer.Bands];for(int n=0;n<levels.Length;n++)levels[n]=(n+1)/(double)levels.Length;
+                strip.ShowLevels(levels,true);var rendered=Paint(strip,520,22);var pixels=new byte[520*22*4];rendered.CopyPixels(pixels,520*4,0);
+                Check(pixels.Where((v,i)=>i%4==3&&v>0).Count()>400,"audio strip draws frequency bars with no clipping");
+                var initial=(byte[])pixels.Clone();strip.Configure(1,100);var mirror=Paint(strip,520,22);mirror.CopyPixels(pixels,520*4,0);
+                Check(!pixels.SequenceEqual(initial)&&pixels.Any(v=>v>0),"mirror spectrum has distinct actual rendering");
+                var mirrorPixels=(byte[])pixels.Clone();strip.Configure(2,100);var rainbow=Paint(strip,520,22);rainbow.CopyPixels(pixels,520*4,0);
+                Check(!pixels.SequenceEqual(mirrorPixels)&&!pixels.SequenceEqual(initial),"rainbow spectrum has distinct gradient rendering");
+                var strong=Enumerable.Repeat(.8,(int)SpectrumAnalyzer.Bands).ToArray();strip.ShowLevels(strong,true);
+                strip.ShowLevels(new double[levels.Length],false);
+                Check(strip.PeakAt(0)>strip.CurrentAt(0),"peak holds while spectrum bars smoothly fall");
+                strip.Configure(0,50);strip.ShowLevels(strong,true);double lowGain=strip.CurrentAt(0);strip.Configure(0,150);strip.ShowLevels(strong,true);
+                Check(strip.CurrentAt(0)>lowGain,"audio sensitivity changes visual response");
+                strip.Configure(2,100,true);strip.ShowLevels(strong,true);
+                var beforeCycle=Paint(strip,520,22);beforeCycle.CopyPixels(pixels,520*4,0);var cyclePixels=(byte[])pixels.Clone();
+                int phase=strip.PalettePhase;for(int n=0;n<20;n++)strip.ShowLevels(strong,false);
+                var afterCycle=Paint(strip,520,22);afterCycle.CopyPixels(pixels,520*4,0);
+                Check(strip.PalettePhase!=phase&&!pixels.SequenceEqual(cyclePixels),"constant audio still produces continuously changing color wave");
+                strip.ShowLevels(new double[levels.Length],true);phase=strip.PalettePhase;for(int n=0;n<10;n++)strip.ShowLevels(new double[levels.Length],false);
+                Check(strip.PalettePhase==phase,"silent spectrum does not advance the color wave");
+                strip.ShowLevels(new double[levels.Length],true);var silent=Paint(strip,520,22);silent.CopyPixels(pixels,520*4,0);
+                Check(pixels.All(v=>v==0),"audio strip produces fully transparent pixels when silent");
+            }
+        }
         static void More(){
-            StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();Lists();DeltaChecks();
+            StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();
+            InstanceChecks();LoginChecks();ShelfChecks();AudioChecks();StoreChecks();WatcherChecks();DeltaChecks();
         }
     }
 }

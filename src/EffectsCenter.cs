@@ -12,7 +12,7 @@ namespace Xingyu {
         ScenePreview preview;
         int effectsTab;
         static readonly string[] slices={"桌面氛围","鼠标与光效","启动栏与应用库"};
-        static readonly string[] grades={"关闭","节能","均衡","华丽"};
+        static readonly string[] grades={"关闭","节能","均衡","华丽","高刷"};
         static readonly Fx[] featured={Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles};
         static readonly Fx[] other={Fx.Trail,Fx.Ripple,Fx.Burst,Fx.Silk,Fx.Dock,Fx.Shine,Fx.Sky};
         static readonly string[] titles={"冬日飞雪","星海幻梦","樱花飘落","萤火森林","极光幻彩","光点粒子",
@@ -37,7 +37,7 @@ namespace Xingyu {
             }
         }
         void SetGrade(int grade){
-            P.Quality=Math.Max(0,Math.Min(grade,3));
+            P.Quality=Math.Max(0,Math.Min(grade,grades.Length-1));
             if(P.Quality>0&&P.MotionLevel!=0)P.MotionLevel=0;
             UpdateFx(true);
         }
@@ -66,16 +66,18 @@ namespace Xingyu {
             var top=UI.Columns(-1,13,326);
             preview=new ScenePreview(P);
             UI.Place(top,preview);
-            var gradeRow=new UniformGrid{Columns=4,Margin=new Thickness(-2,0,-2,0)};
+            var gradeRow=new UniformGrid{Columns=grades.Length,Margin=new Thickness(-2,0,-2,0)};
             for(int i=0;i<grades.Length;i++){
                 int n=i;
                 bool active=(P.MotionLevel==2?0:P.Quality)==i;
                 var b=Filter(grades[i],active,delegate{SetGrade(n);});
                 b.Margin=new Thickness(2,0,2,0);b.Padding=new Thickness(5,0,5,0);
+                if(i==EffectField.HighRefresh)b.ToolTip="自适应渲染：桌面最高 60 FPS，普通窗口最高 30 FPS；按分辨率降低实际帧率和粒子密度。";
                 gradeRow.Children.Add(b);
             }
-            var desc=UI.T("关闭可停止桌面和界面的全部动画",11.8,UI.Soft);
-            string fps=P.Quality>0&&P.MotionLevel==0?"最高 "+EffectField.Fps(P.Quality)+" 帧/秒":"静态";
+            bool high=P.Quality==EffectField.HighRefresh&&P.MotionLevel==0;
+            var desc=UI.T(high?"按显示面积自适应，保留原特效设置":"关闭可停止桌面和界面的全部动画",11.8,UI.Soft);
+            string fps=P.Quality>0&&P.MotionLevel==0?"最高 "+Math.Min(RenderBudget.DesktopMax,EffectField.Fps(P.Quality))+" 帧/秒":"静态";
             var line=UI.Columns(-1,0);UI.Place(line,UI.T("性能档位",14,UI.White,true));UI.Place(line,UI.T(fps,12,UI.Blue),1);
             var tone=ColorOptions(P.ParticleColor,new[]{"#98DFFF","#80E8CE","#FFB4D4","#C3ABFF","#FFD18E"},
                 delegate(string c){P.ParticleColor=c;UpdateFx(true);});
@@ -138,6 +140,7 @@ namespace Xingyu {
                 Stroke=UI.B(color),StrokeThickness=1.45,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
             return UI.Center(path);
         }
+        public void RefreshPreviewDisplay(){if(preview!=null)preview.DisplayChanged();}
         public void PowerChanged(){
             if(preview!=null)preview.Refresh();
             if(!IsVisible||ClosingNow)return;

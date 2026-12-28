@@ -33,38 +33,78 @@ namespace Xingyu {
     }
     // Watch the same per-user and machine installation records we already read. No registry writes.
     sealed class RegistrySignal:IDisposable {
-        [DllImport("advapi32.dll")]
-        static extern int RegNotifyChangeKeyValue(SafeRegistryHandle key,bool tree,uint mask,SafeWaitHandle signal,bool async);
+        internal interface IKey:IDisposable {bool Arm(AutoResetEvent signal);}
+        sealed class NativeKey:IKey {
+            [DllImport("advapi32.dll")]
+            static extern int RegNotifyChangeKeyValue(SafeRegistryHandle key,bool tree,uint mask,SafeWaitHandle signal,bool async);
+            readonly RegistryKey key;
+            NativeKey(RegistryKey value){key=value;}
+            public static IKey Open(RegistryHive hive,RegistryView view,string path){
+                using(var root=RegistryKey.OpenBaseKey(hive,view)){
+                    var k=root.OpenSubKey(path,false);
+                    return k==null?null:new NativeKey(k);
+                }
+            }
+            public bool Arm(AutoResetEvent signal){return RegNotifyChangeKeyValue(key.Handle,true,0x10000005,signal.SafeWaitHandle,true)==0;}
+            public void Dispose(){key.Dispose();}
+        }
         readonly object gate=new object();
-        readonly AutoResetEvent signal=new AutoResetEvent(false);
+        readonly Func<IKey> openKey;
         readonly Action<Feeds> changed;
         readonly Feeds feed;
-        RegistryKey key;
+        readonly Timer retry;
+        readonly int retryMs;
+        IKey key;
+        AutoResetEvent signal;
         RegisteredWaitHandle listener;
         bool closed;
-        public RegistrySignal(RegistryHive hive,RegistryView view,string path,Feeds changes,Action<Feeds> action){
-            changed=action;feed=changes;
-            try{
-                using(var root=RegistryKey.OpenBaseKey(hive,view))key=root.OpenSubKey(path,false);
-                if(key==null||!Arm()){Dispose();return;}
-                listener=ThreadPool.RegisterWaitForSingleObject(signal,Triggered,null,Timeout.Infinite,false);
-            }catch{Dispose();}
+        public RegistrySignal(RegistryHive hive,RegistryView view,string path,Feeds changes,Action<Feeds> action)
+            :this(changes,action,()=>NativeKey.Open(hive,view,path),30000){}
+        internal RegistrySignal(Feeds changes,Action<Feeds> action,Func<IKey> open,int intervalMs){
+            changed=action;feed=changes;openKey=open;retryMs=intervalMs;
+            retry=new Timer(delegate{Connect(true);},null,Timeout.Infinite,Timeout.Infinite);
+            Connect(false);
         }
-        bool Arm(){return RegNotifyChangeKeyValue(key.Handle,true,0x10000005,signal.SafeWaitHandle,true)==0;}
-        public bool Open{get{return !closed&&listener!=null;}}
-        void Triggered(object ignored,bool timeout){
+        public bool Open{get{lock(gate)return listener!=null;}}
+        void Connect(bool recovered){
             lock(gate){
-                if(closed)return;
-                try{if(!Arm())Dispose();}catch{Dispose();}
+                if(closed||listener!=null)return;
+                try{
+                    key=openKey();
+                    if(key==null){Retry();return;}
+                    signal=new AutoResetEvent(false);
+                    if(!key.Arm(signal)){Retry();return;}
+                    listener=ThreadPool.RegisterWaitForSingleObject(signal,Triggered,signal,Timeout.Infinite,false);
+                }catch{Retry();return;}
+                // Catch changes missed while this one key was absent or inaccessible.
+                if(recovered)Notify();
             }
-            changed(feed);
+        }
+        void Notify(){
+            try{changed(feed);}
+            catch(Exception ex){Files.Log("安装变更通知",ex);Retry();}
+        }
+        void Triggered(object source,bool timeout){
+            lock(gate){
+                // An unregistered wait may still have a callback queued for the old key.
+                if(closed||source!=signal)return;
+                try{if(!key.Arm(signal))Retry();}catch{Retry();}
+                Notify();
+            }
+        }
+        void Disconnect(){
+            if(listener!=null){listener.Unregister(null);listener=null;}
+            if(key!=null){key.Dispose();key=null;}
+            if(signal!=null){signal.Dispose();signal=null;}
+        }
+        void Retry(){
+            Disconnect();
+            if(!closed)retry.Change(retryMs,Timeout.Infinite);
         }
         public void Dispose(){
             lock(gate){
                 if(closed)return;closed=true;
-                if(listener!=null)listener.Unregister(null);
-                if(key!=null)key.Dispose();
-                signal.Dispose();
+                retry.Dispose();Disconnect();
             }
         }
     }
@@ -79,7 +119,7 @@ namespace Xingyu {
         }
         static bool ManagedPlatform(Entry e){return e.Platform=="Steam"||e.Platform=="Epic"||e.Platform=="GOG"||e.Id.StartsWith("steam:");}
         public Snapshot Patch(Snapshot old,ChangeSet changes){
-            if(old==null||old.Entries.Count==0||changes.Needs(Feeds.Full))return Run();
+            if(old==null||old.Entries.Count==0||changes.Needs(Feeds.Full))return Run(old);
             var elapsed=Stopwatch.StartNew();
             bool links=changes.Needs(Feeds.Links);
             bool reg=changes.Needs(Feeds.Registry);
@@ -88,7 +128,7 @@ namespace Xingyu {
             bool epic=changes.Needs(Feeds.Epic);
             bool gog=changes.Needs(Feeds.Gog);
             bool manual=false;
-            data.StoreRead=old.StoreRead;
+            if(!store)data.StoreRead=old.StoreRead;
             data.GameRoots.AddRange(old.GameRoots);data.SoftwareRoots.AddRange(old.SoftwareRoots);data.Watches.AddRange(old.Watches);
             var linkRoots=new[]{Files.Desktop,Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
                 Environment.GetFolderPath(Environment.SpecialFolder.Programs),Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)};
@@ -106,14 +146,14 @@ namespace Xingyu {
                     continue;
                 }
                 string root=roots[0];
-                if(Same(path,root))return Run();
+                if(Same(path,root))return Run(old);
                 string leaf=path.Substring(root.Length).TrimStart('\\').Split('\\')[0];
-                if(leaf==""||Is(leaf,@"^(?:steam|steamlibrary|steamapps|wegameapps)$"))return Run();
+                if(leaf==""||Is(leaf,@"^(?:steam|steamlibrary|steamapps|wegameapps)$"))return Run(old);
                 focus.Add(Path.Combine(root,leaf));
                 if(old.GameRoots.Contains(root,StringComparer.OrdinalIgnoreCase))gameRoots.Add(root);else toolRoots.Add(root);
             }
             bool directories=focus.Count!=0;
-            if(isolated&&(reg||store||epic||gog||links))throw new InvalidOperationException("示例模式仅处理指定的演示目录");
+            if(isolated&&(reg||store&&storeShell==null||epic||gog||links))throw new InvalidOperationException("示例模式仅处理指定的演示目录");
             if(links)manual=true;
             data.Issues.AddRange(old.Issues.Where(i=>!(manual&&i.StartsWith("自选入口"))&&!(reg&&i.Contains("安装记录"))&&!(store&&i.Contains("商店"))&&!(steam&&i.Contains("Steam"))&&!(epic&&i.Contains("Epic"))));
             foreach(var pkg in old.Installed){
@@ -130,7 +170,7 @@ namespace Xingyu {
             foreach(var prior in old.Entries){
                 var e=prior.Copy();
                 if(steam&&e.Id.StartsWith("steam:")||epic&&e.Id.StartsWith("epic:")||gog&&e.Source=="GOG")continue;
-                if(store&&e.Id.StartsWith("store:"))continue;
+                if(store&&e.Id.StartsWith("store:",StringComparison.OrdinalIgnoreCase))continue;
                 if(reg&&e.Source=="安装记录")continue;
                 if(links&&(e.Source=="开始菜单"||e.Source=="桌面"||e.Source=="Windows"&&e.Link!=""))continue;
                 if(manual&&e.Source=="手动添加")continue;
@@ -149,7 +189,7 @@ namespace Xingyu {
                 if(epic)Epic();
                 if(gog)Gog();
                 if(links)Shortcuts();
-                if(store)ModernApps();
+                if(store)ModernApps(old);
                 if(reg||links)Registered();
                 if(manual)Manual();
                 restricted=directories;
