@@ -16,6 +16,7 @@ namespace Xingyu {
         readonly Hub hub;
         readonly Border surface;
         readonly AudioStrip audioStrip;
+        DockMotionLayer playMotion;
         readonly DispatcherTimer check;
         readonly DispatcherTimer settle;
         readonly WinEventProc onForeground;
@@ -47,6 +48,7 @@ namespace Xingyu {
             surface=UI.Box(null,null,24);
             surface.MouseMove+=Follow;
             surface.MouseLeave+=delegate{Leave();};
+            surface.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){if(playMotion!=null)playMotion.Pulse(e.GetPosition(playMotion),true);};
             if(hub.Demo)Content=surface;
             else{
                 audioStrip=new AudioStrip{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
@@ -54,7 +56,7 @@ namespace Xingyu {
             }
             MouseRightButtonUp+=delegate(object s,MouseButtonEventArgs e){
                 if(e.Handled)return;
-                var m=DockMenu();m.PlacementTarget=surface;m.Placement=PlacementMode.MousePoint;m.IsOpen=true;e.Handled=true;
+                UI.ShowMenu(DockMenu(),surface,PlacementMode.MousePoint);e.Handled=true;
             };
             SourceInitialized+=delegate{
                 hwnd=new WindowInteropHelper(this).Handle;
@@ -88,6 +90,7 @@ namespace Xingyu {
         }
         public void StopMonitoring(){
             check.Stop();settle.Stop();
+            if(playMotion!=null)playMotion.Clear();
             if(audioStrip!=null)audioStrip.SetActive(false);
             if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
             foregroundHook=IntPtr.Zero;shellPid=0;
@@ -197,6 +200,7 @@ namespace Xingyu {
         }
         Button Fit(Button b,double w,double h) {
             b.Width=w;b.Height=h;b.Focusable=false;b.IsTabStop=false;
+            b.MouseEnter+=delegate{if(playMotion!=null&&b.IsArrangeValid&&ReferenceEquals(PresentationSource.FromVisual(b),PresentationSource.FromVisual(playMotion)))playMotion.Pulse(b.TranslatePoint(new Point(b.ActualWidth/2,b.ActualHeight/2),playMotion),false);};
             ToolTipService.SetPlacement(b,PlacementMode.Top);ToolTipService.SetVerticalOffset(b,-11);
             return b;
         }
@@ -287,6 +291,16 @@ namespace Xingyu {
                 c.Lift.BeginAnimation(TranslateTransform.YProperty,a);
             }
         }
+        public void AnimateShutdown(Action finish){
+            var root=Content as FrameworkElement;
+            if(!IsVisible||root==null||!Motion.Enabled){finish();return;}
+            Motion.PageOut(root,finish);
+        }
+        public void PreviewPlay(){
+            if(playMotion==null||!IsVisible)return;
+            double w=playMotion.ActualWidth,h=playMotion.ActualHeight;
+            foreach(double pos in new[]{.29,.5,.71})playMotion.Pulse(new Point(w*pos,h*.53),true);
+        }
         void Follow(object sender,MouseEventArgs e){
             if(!Motion.Full||lights==null||!hub.P.Has(Fx.Shine))return;
             double x=e.GetPosition(surface).X;
@@ -302,6 +316,7 @@ namespace Xingyu {
             line.Background=UI.Gradient("#1A99CFFF","#8A99CFFF",88);return line;
         }
         public void RefreshShelf(){
+            if(playMotion!=null)playMotion.Clear();
             cells.Clear();tracking=false;
             double size=hub.P.Size==0?29:hub.P.Size==2?44:36;
             double unit=size+21,inside=size+17,bar=inside+17;
@@ -332,6 +347,16 @@ namespace Xingyu {
                 var b=Fit(UI.Btn(layers,delegate{hub.Launch(entry);},e.Title(hub.P)),unit,bar-4);
                 b.VerticalContentAlignment=VerticalAlignment.Stretch;
                 cell.Glyph=img;cell.Slot=b;
+                b.PreviewMouseLeftButtonUp+=delegate{
+                    if(!DockMotionLayer.Allowed(hub.P,Motion.Full))return;
+                    double current=cell.Lift.Y,rest=(double)cell.Lift.GetAnimationBaseValue(TranslateTransform.YProperty);
+                    // Compress and spring back along the safe vertical range, without overshooting the layout.
+                    var bounce=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+                    bounce.KeyFrames.Add(new DiscreteDoubleKeyFrame(current,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                    bounce.KeyFrames.Add(new EasingDoubleKeyFrame(Math.Min(0,current+7),KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(78)),Motion.Ease()));
+                    bounce.KeyFrames.Add(new EasingDoubleKeyFrame(rest,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(285)),Motion.Ease()));
+                    cell.Lift.BeginAnimation(TranslateTransform.YProperty,bounce);
+                };
                 UI.Context(b,()=>hub.AppMenu(entry));rail.Children.Add(b);
             }
             rail.MouseMove+=delegate(object o,MouseEventArgs e){PointAt(e.GetPosition(rail).X);};
@@ -379,7 +404,9 @@ namespace Xingyu {
                 backing.Background=UI.Paint(UI.Parse("#220E2A4E"));
                 backing.Effect=UI.Shadow(18,5,.39);
             }
-            surface.Child=UI.Layers(backing,new Frost(true,radius),glass,row);
+            playMotion=new DockMotionLayer(()=>hub.P);
+            playMotion.Clip=new RectangleGeometry(new Rect(0,0,barWidth,bar),radius,radius);
+            surface.Child=UI.Layers(backing,new Frost(true,radius),glass,row,playMotion);
             surface.CornerRadius=new CornerRadius(radius);
             bottom=Math.Min(16,Math.Max(3,hub.P.Gap));
             topInset=AudioStrip.TopInset(hub.P.AudioBars,hub.P.AudioHeight);designedWidth=barWidth+36;designedHeight=bar+topInset+bottom;

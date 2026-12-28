@@ -79,14 +79,27 @@ namespace Xingyu {
                 SettingRow(UI.Apps,"图标大小","调整整条启动栏的尺寸",options),
                 SettingRow(UI.Sort,"底部间距","设置启动栏与任务栏之间的间距",gap));
             content.Children.Add(panel);
+            Button play=null;
+            string[] playStyles={"关闭","极光涟漪","星光爆发","樱花飘舞","惊喜轮换"};
+            play=UI.LabelBtn(UI.Down,playStyles[Math.Max(0,Math.Min(4,P.DockPlayStyle))],delegate{
+                var m=new ContextMenu();
+                for(int i=0;i<playStyles.Length;i++){
+                    int n=i;m.Items.Add(UI.Item(playStyles[n],P.DockPlayStyle==n?UI.Check:null,delegate{P.DockPlayStyle=n;hub.Changed(null);}));
+                }
+                UI.Open(m,play);
+            });
+            content.Children.Add(UI.Margin(GroupPanel(
+                SettingRow(UI.Star,"启动栏趣味动效","悬停微光、按下粒子与弹跳，随动效总开关暂停",play),
+                SettingRow(UI.Star,"动效强度","只作用于启动栏，不启用全屏特效",RangeControl("启动栏趣味强度",P.DockPlayStrength,0,100,v=>{P.DockPlayStrength=v;QueueLook();}," %")),
+                SettingRow(UI.Launch,"动效预览","三处同时播放当前风格",UI.LabelBtn(UI.Launch,"播放预览",delegate{if(hub.Dock!=null)hub.Dock.PreviewPlay();}))),0,12,0,0));
             if(P.AudioBars){
                 var styles=UI.Row();
                 foreach(int i in new[]{0,1,2}){
                     int n=i;styles.Children.Add(Filter(new[]{"晶透","镜像","彩虹"}[n],P.AudioStyle==n,delegate{P.AudioStyle=n;hub.Changed(null);}));
                 }
                 content.Children.Add(UI.Margin(GroupPanel(
-                    SettingRow("\uE189","律动条样式","晶透峰值、镜像波纹或彩虹渐变",styles),
-                    SettingRow("\uE790","循环变色","播放时沿频谱流动渐变，静音时自动停住",Switch(P.AudioCycle,"循环变色",delegate{P.AudioCycle=!P.AudioCycle;hub.Changed(null);})),
+                    SettingRow("\uE189","律动条样式","晶透冰蓝细柱、镜像双向波纹、彩虹高饱和宽柱",styles),
+                    SettingRow("\uE790","循环变色","播放时在各自配色内流动，静音自动停住",Switch(P.AudioCycle,"循环变色",delegate{P.AudioCycle=!P.AudioCycle;hub.Changed(null);})),
                     SettingRow(UI.Apps,"律动条高度","自动留出空间，不遮挡启动栏图标",RangeControl("律动条高度",P.AudioHeight,18,80,v=>{P.AudioHeight=v;QueueLook();}," px")),
                     SettingRow(UI.Sort,"律动条宽度","相对于玻璃启动栏的宽度",RangeControl("律动条宽度",P.AudioWidth,35,100,v=>{P.AudioWidth=v;QueueLook();})),
                     SettingRow(UI.Refresh,"律动灵敏度","放大或减弱频谱反应",RangeControl("律动灵敏度",P.AudioSensitivity,50,200,v=>{P.AudioSensitivity=v;QueueLook();}))),0,12,0,0));

@@ -248,7 +248,7 @@ namespace Xingyu {
                     UI.Split(m);
                     m.Items.Add(UI.Item("恢复原桌面并停用自启",UI.Back,delegate{Quit(true);}));
                     m.Items.Add(UI.Item("退出星屿桌面",UI.Close,delegate{Quit(false);}));
-                    m.IsOpen=true;
+                    UI.ShowMenu(m,null,System.Windows.Controls.Primitives.PlacementMode.MousePoint);
                 }
             };
         }
@@ -493,7 +493,7 @@ namespace Xingyu {
         }
         class Owner:Forms.IWin32Window {public IntPtr Handle{get;private set;}public Owner(System.Windows.Window w){Handle=new WindowInteropHelper(w).Handle;}}
         public void Quit(bool restore){
-            if(Demo)return;
+            if(Demo||Ending)return;
             if(!lease.Restore()){
                 Notice("无法自动恢复，请右键桌面，选择「查看」中的「显示桌面图标」");return;
             }
@@ -504,7 +504,11 @@ namespace Xingyu {
                     Files.Log("关闭自启",ex);Save();Notice("桌面已恢复，请检查 Windows 启动应用和任务计划程序中的星屿启动项");return;
                 }
             }
-            Save();Ending=true;Application.Current.Shutdown();
+            UI.CloseActiveMenu();Save();Ending=true;
+            Action finish=delegate{Application.Current.Shutdown();};
+            if(Window!=null&&Window.IsVisible&&Window.WindowState!=System.Windows.WindowState.Minimized)Window.AnimateShutdown(finish);
+            else if(Dock!=null&&Dock.IsVisible)Dock.AnimateShutdown(finish);
+            else finish();
         }
         public void Dispose(){
             if(lease.Active&&lease.Restore()){P.StartedClean=false;Save();}

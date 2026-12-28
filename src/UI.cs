@@ -131,13 +131,97 @@ namespace Xingyu {
             var f=new FrameworkElementFactory(typeof(Border));f.SetValue(Border.BackgroundProperty,B("#3B4D69"));
             s.Template=new ControlTemplate(typeof(Separator)){VisualTree=f};m.Items.Add(s);
         }
+        static ContextMenu activeMenu;
+        static IntPtr menuMouseHook;
+        delegate IntPtr MenuMouseProc(int code,IntPtr message,IntPtr data);
+        static readonly MenuMouseProc menuMouseProc=MenuOutsideMouse;
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MenuPoint {public int X,Y;}
+        [System.Runtime.InteropServices.DllImport("user32.dll",SetLastError=true)]
+        static extern IntPtr SetWindowsHookEx(int id,MenuMouseProc proc,IntPtr module,uint thread);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool UnhookWindowsHookEx(IntPtr hook);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr message,IntPtr data);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern IntPtr GetModuleHandle(string name);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr WindowFromPoint(MenuPoint p);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr GetAncestor(IntPtr window,uint flags);
+        internal static bool MenuWatchActive {get{return menuMouseHook!=IntPtr.Zero;}}
+        static void StopMenuWatch(){
+            if(menuMouseHook==IntPtr.Zero)return;
+            UnhookWindowsHookEx(menuMouseHook);menuMouseHook=IntPtr.Zero;
+        }
+        static bool SameMenuWindow(Visual visual,IntPtr window){
+            var source=PresentationSource.FromVisual(visual) as System.Windows.Interop.HwndSource;
+            return source!=null&&source.Handle!=IntPtr.Zero&&source.Handle==window;
+        }
+        static bool InsideMenu(ItemsControl root,IntPtr window){
+            if(window==IntPtr.Zero)return false;
+            if(SameMenuWindow(root,window))return true;
+            foreach(var obj in root.Items){
+                var item=obj as MenuItem;
+                if(item==null)item=root.ItemContainerGenerator.ContainerFromItem(obj) as MenuItem;
+                if(item==null||!item.IsSubmenuOpen)continue;
+                var popup=item.Template==null?null:item.Template.FindName("PART_Popup",item) as Popup;
+                if(popup!=null&&popup.Child is Visual&&SameMenuWindow((Visual)popup.Child,window))return true;
+                if(InsideMenu(item,window))return true;
+            }
+            return false;
+        }
+        // WPF's mouse capture cannot reliably dismiss a popup owned by the dock's
+        // non-activating desktop-layer window, especially across process boundaries.
+        // Observe only button-down events while one menu is open. Never suppress an
+        // event, retain coordinates, inspect keyboard input or keep a background hook.
+        static IntPtr MenuOutsideMouse(int code,IntPtr message,IntPtr data){
+            try{
+                long m=message.ToInt64();
+                var menu=activeMenu;
+                if(code>=0&&menu!=null&&menu.IsOpen&&(m==0x201||m==0x204||m==0x207||m==0x20B)){
+                    var p=(MenuPoint)System.Runtime.InteropServices.Marshal.PtrToStructure(data,typeof(MenuPoint));
+                    var window=WindowFromPoint(p);
+                    var root=GetAncestor(window,2);
+                    if(root!=IntPtr.Zero)window=root;
+                    if(!InsideMenu(menu,window)){
+                        menu.Dispatcher.BeginInvoke(DispatcherPriority.Send,new Action(delegate{
+                            if(activeMenu==menu&&menu.IsOpen)menu.IsOpen=false;
+                        }));
+                    }
+                }
+            }catch{} // Always pass the original input through to Windows.
+            return CallNextHookEx(IntPtr.Zero,code,message,data);
+        }
+        internal static void CloseActiveMenu(){
+            var previous=activeMenu;
+            activeMenu=null;StopMenuWatch();
+            if(previous!=null&&previous.IsOpen)previous.IsOpen=false;
+        }
+        internal static void ShowMenu(ContextMenu menu,FrameworkElement at,PlacementMode placement,double offset=0){
+            CloseActiveMenu();
+            menu.StaysOpen=false;
+            menu.PlacementTarget=at;menu.Placement=placement;menu.VerticalOffset=offset;
+            activeMenu=menu;
+            RoutedEventHandler closed=null;
+            closed=delegate{
+                menu.Closed-=closed;
+                if(activeMenu==menu){activeMenu=null;StopMenuWatch();}
+            };
+            menu.Closed+=closed;
+            try{
+                menu.IsOpen=true;
+                if(menu.IsOpen&&activeMenu==menu){
+                    menuMouseHook=SetWindowsHookEx(14,menuMouseProc,GetModuleHandle(null),0);
+                }
+            }catch{CloseActiveMenu();throw;}
+        }
         public static void Open(ContextMenu menu,FrameworkElement at,bool above=false){
-            menu.PlacementTarget=at;menu.Placement=above?PlacementMode.Top:PlacementMode.Bottom;
-            menu.VerticalOffset=above?-6:6;menu.IsOpen=true;
+            ShowMenu(menu,at,above?PlacementMode.Top:PlacementMode.Bottom,above?-6:6);
         }
         public static void Context(FrameworkElement el,Func<ContextMenu> create) {
             el.PreviewMouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){
-                e.Handled=true;var menu=create();menu.PlacementTarget=el;menu.Placement=PlacementMode.MousePoint;menu.IsOpen=true;
+                e.Handled=true;ShowMenu(create(),el,PlacementMode.MousePoint);
             };
             el.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
                 if((e.Key==Key.Apps)||(e.Key==Key.F10&&Keyboard.Modifiers==ModifierKeys.Shift)){e.Handled=true;Open(create(),el);}

@@ -102,7 +102,7 @@ namespace Xingyu {
             refresh=UI.IconBtn(UI.Refresh,"立即同步  ·  F5",delegate{if(!hub.Demo)hub.Sync.Run(true);});
             UI.Place(top,refresh,3);
             UI.Place(top,UI.Size(UI.Center(UI.Rule(true,"#3B4B68")),1,21),4);
-            UI.Place(top,UI.IconBtn("\uE921","最小化",delegate{WindowState=WindowState.Minimized;},34),5);
+            UI.Place(top,UI.IconBtn("\uE921","最小化",MinimizeAnimated,34),5);
             UI.Place(top,UI.IconBtn(UI.Close,"收起到系统托盘  ·  Esc",Collapse,34),6);
             content=UI.Col();content.Margin=new Thickness(0,0,10,6);
             scroller=UI.Scroll(content);scroller.Padding=new Thickness(0);
@@ -146,7 +146,7 @@ namespace Xingyu {
                 if(WindowState==WindowState.Minimized){clock.Stop();Motion.Rotate((FrameworkElement)refresh.Content,false);}
                 else if(IsVisible){clock.Start();Time();ShowStatus(hub.Sync!=null&&hub.Sync.Busy);}
             };
-            Closed+=delegate{trimAfterHide.Stop();debounce.Stop();appearanceTimer.Stop();fxSave.Stop();ReleaseRows();};
+            Closed+=delegate{Motion.ResetTransition(shell);Motion.ResetTransition(content);trimAfterHide.Stop();debounce.Stop();appearanceTimer.Stop();fxSave.Stop();ReleaseRows();};
             AllowDrop=true;
             DragOver+=delegate(object s,DragEventArgs a){a.Effects=a.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;a.Handled=true;};
             Drop+=delegate(object s,DragEventArgs a){
@@ -181,31 +181,32 @@ namespace Xingyu {
         }
         int closings,toastVersion;
         public bool ClosingNow {get;private set;}
-        public void Collapse(){
+        public void Collapse(){AnimateClose(false);}
+        public void MinimizeAnimated(){AnimateClose(true);}
+        void AnimateClose(bool minimize){
             if(hub.Ending||ClosingNow||!IsVisible)return;
-            if(!Motion.Enabled||WindowState==WindowState.Minimized){Hide();return;}
-            int token=++closings;ClosingNow=true;
-            shell.IsHitTestVisible=false;
-            if(Motion.Full){
-                var down=new TranslateTransform();var zoom=new ScaleTransform(1,1);
-                var transform=new TransformGroup();transform.Children.Add(zoom);transform.Children.Add(down);
-                shell.RenderTransformOrigin=new Point(.5,.7);shell.RenderTransform=transform;
-                Motion.Move(down,TranslateTransform.YProperty,10,145);
-                Motion.Scale(zoom,.97,145);
+            UI.CloseActiveMenu();
+            if(!Motion.Enabled||WindowState==WindowState.Minimized){
+                if(minimize)WindowState=WindowState.Minimized;else Hide();
+                ResetWindow();return;
             }
-            var fade=Motion.Tween(shell.Opacity,0,143);
-            fade.EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseIn};
-            fade.FillBehavior=FillBehavior.HoldEnd;
-            fade.Completed+=delegate{
+            int token=++closings;ClosingNow=true;shell.IsHitTestVisible=false;
+            Motion.WindowOut(shell,delegate{
                 if(token!=closings||!ClosingNow)return;
-                ClosingNow=false;Hide();ResetWindow();
-            };
-            shell.BeginAnimation(UIElement.OpacityProperty,fade);
+                ClosingNow=false;
+                if(minimize)WindowState=WindowState.Minimized;else Hide();
+                ResetWindow();
+            });
+        }
+        public void AnimateShutdown(Action finish){
+            ResetWindow();
+            if(!IsVisible||WindowState==WindowState.Minimized||!Motion.Enabled){finish();return;}
+            ClosingNow=true;shell.IsHitTestVisible=false;
+            Motion.WindowOut(shell,finish);
         }
         void ResetWindow(){
             closings++;ClosingNow=false;
-            shell.BeginAnimation(UIElement.OpacityProperty,null);shell.Opacity=1;
-            shell.RenderTransform=Transform.Identity;shell.IsHitTestVisible=true;
+            Motion.ResetTransition(shell);shell.IsHitTestVisible=true;
         }
         void EndToast(){
             toastClock.Stop();
@@ -222,7 +223,7 @@ namespace Xingyu {
             if(!ask){Fit(false);Navigate(key);}
             if(!IsVisible){Show();Fit(true);}
             if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
-            if(entering)Motion.Entrance(shell,16,0,278,.975);
+            if(entering)Motion.WindowIn(shell);
             Activate();Focus();
             Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
                 if(IsVisible&&!ask&&!ClosingNow){query.Focus();Keyboard.Focus(query);}
@@ -232,13 +233,14 @@ namespace Xingyu {
             silent=true;query.Text="";silent=false;
             if(key=="游戏库")gameFilter="全部";
             if(key=="安装清单")packFilter="全部";
-            page=key;Rebuild(false);
+            pageDirection=String.CompareOrdinal(key,page)<0?-1:1;page=key;Rebuild(false);
         }
+        int pageDirection=1;
         bool Finding {get{return !String.IsNullOrWhiteSpace(query.Text);}}
         public void Rebuild(bool keep) {
             double old=keep?scroller.VerticalOffset:0;
             transition=!keep&&!Finding&&!hub.Demo&&Motion.Enabled;
-            content.BeginAnimation(UIElement.OpacityProperty,null);content.RenderTransform=Transform.Identity;
+            Motion.ResetTransition(content);
             content.Opacity=1;
             clockText=null;dateText=null;preview=null;
             debounce.Stop();scroller.IsHitTestVisible=true;
@@ -260,7 +262,7 @@ namespace Xingyu {
                 if(hub.Demo)throw;
                 Files.Log("视图 "+page,ex);content.Children.Clear();Empty("暂时无法显示此页","按 F5 重新同步，或返回首页。",UI.Refresh);
             }
-            if(transition)Motion.Entrance(content,8,0,232);
+            if(transition)Motion.PageIn(content,pageDirection);
             scroller.ScrollToVerticalOffset(old);ShowStatus(!hub.Demo&&hub.Sync!=null&&hub.Sync.Busy);
             prompt.Text=page=="安装清单"?"搜索已安装的软件、版本或发布者":"搜索应用、游戏或拼音首字母";
             Time();
@@ -364,7 +366,7 @@ namespace Xingyu {
             var dialog=UI.Col(UI.T(title,19,UI.White,true),UI.Margin(UI.T(subtitle,13,UI.Soft),0,8,0,17),input,UI.Margin(buttons,0,18));
             var surface=UI.Box(dialog,"#1A2943",18,24,"#516588");surface.Width=420;surface.Effect=UI.Shadow();
             modal.Children.Add(UI.Center(surface));stage.Children.Add(modal);
-            Motion.Entrance(surface,13,0,216,.964);
+            Motion.PageIn(surface);
             KeyboardNavigation.SetTabNavigation(modal,KeyboardNavigationMode.Cycle);
             modal.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
                 if(e.Key==Key.Escape){e.Handled=true;cancel();}

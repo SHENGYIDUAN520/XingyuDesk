@@ -179,7 +179,7 @@ namespace Xingyu {
                 if(render)Directory.CreateDirectory(target);
                 Files.Data=Path.Combine(target,"isolated-"+Guid.NewGuid().ToString("N"));
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-                UI.Start();Inspect();Console.WriteLine("Original suite: "+tests+" passed.");More();
+                UI.Start();if(args.Contains("global-motion-probe")){GlobalMotionProbe();app.Shutdown();return 0;} if(args.Contains("menu-target")){MenuTarget();return 0;} if(args.Contains("menu-cross-probe")){MenuCrossProbe();app.Shutdown();return 0;} if(args.Contains("menu-probe")){MenuProbe();app.Shutdown();return 0;} Check(!((Style)app.TryFindResource(typeof(ContextMenu))).Setters.OfType<Setter>().First(s=>s.Property==ContextMenu.StaysOpenProperty).Value.Equals(true),"context menu outside click style");Inspect();Console.WriteLine("Original suite: "+tests+" passed.");More();
                 Console.WriteLine("Passed "+tests+" checks.");app.Shutdown();return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         }

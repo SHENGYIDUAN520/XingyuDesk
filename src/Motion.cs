@@ -10,7 +10,25 @@ namespace Xingyu {
     // All interaction clocks are short-lived. Explicit destinations and SnapshotAndReplace
     // let the cursor reverse a transition without accumulating clocks.
     static class Motion {
-        public static int Level,Quality=2;
+        public static int Level,Quality=2,Profile=1,Speed=100;
+        public static readonly string[] Profiles={"轻盈淡入","弹性浮动","横向滑移","聚合缩放","随机过渡"};
+        static readonly Random motionRandom=new Random();
+        static readonly int[] randomProfiles={0,1,2,3};
+        static int randomNext=4,lastProfile=1;
+        internal static int ChooseProfile(){
+            if(Profile!=4){randomNext=4;return lastProfile=Math.Max(0,Math.Min(3,Profile));}
+            if(randomNext>=randomProfiles.Length){
+                for(int i=randomProfiles.Length-1;i>0;i--){
+                    int j=motionRandom.Next(i+1),v=randomProfiles[i];randomProfiles[i]=randomProfiles[j];randomProfiles[j]=v;
+                }
+                // Every four transitions contain all styles, with no adjacent repeat even across reshuffles.
+                if(randomProfiles[0]==lastProfile){
+                    int j=motionRandom.Next(1,randomProfiles.Length),v=randomProfiles[0];randomProfiles[0]=randomProfiles[j];randomProfiles[j]=v;
+                }
+                randomNext=0;
+            }
+            return lastProfile=randomProfiles[randomNext++];
+        }
         public static bool Suspended;
         public static bool Enabled {get{return Quality>0&&Level<2&&!Suspended&&SystemParameters.ClientAreaAnimation;}}
         public static bool Full {get{return Level==0&&Enabled;}}
@@ -75,19 +93,99 @@ namespace Xingyu {
             }
             item.RenderTransform=group;
         }
+        // The new app-level transitions use only bounded transforms and opacity.
+        // Each visual owns one cancellable transition; a rapid open/reopen invalidates
+        // its old completion, and an exit timer is a bounded fallback.
+        sealed class TransitionState {
+            public int Version;public System.Windows.Threading.DispatcherTimer Timer;public TransitionState(){}
+        }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement,TransitionState> transitions=
+            new System.Runtime.CompilerServices.ConditionalWeakTable<FrameworkElement,TransitionState>();
+        internal struct TransitionPose {
+            public double X,Y,Scale;
+            public TransitionPose(double x,double y,double scale){X=x;Y=y;Scale=scale;}
+        }
+        internal static TransitionPose Pose(int style,bool window,bool outgoing,int direction,bool full){
+            if(!full||style==0)return new TransitionPose(0,0,1);
+            double sign=direction<0?-1:1;
+            if(style==2)return new TransitionPose(sign*(window?28:24)*(outgoing?-1:1),0,window?.97:1);
+            if(style==3)return new TransitionPose(0,0,window?(outgoing?.86:.88):.95);
+            return new TransitionPose(0,window?20:11,window?(outgoing?.91:.93):.985);
+        }
+        internal static int TransitionDuration(bool window,bool outgoing){
+            int ms=window?(outgoing?230:330):(outgoing?170:240);
+            return Duration(Math.Max(90,(int)(ms*100d/Math.Max(60,Math.Min(160,Speed)))));
+        }
+        public static void ResetTransition(FrameworkElement item){
+            if(item==null)return;
+            var state=transitions.GetOrCreateValue(item);state.Version++;
+            if(state.Timer!=null){state.Timer.Stop();state.Timer=null;}
+            item.BeginAnimation(UIElement.OpacityProperty,null);item.Opacity=1;
+            item.RenderTransform=Transform.Identity;
+        }
+        static DoubleAnimation TransitionValue(double from,double to,int ms,bool outgoing){
+            return new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(ms)){
+                EasingFunction=outgoing?(IEasingFunction)new CubicEase{EasingMode=EasingMode.EaseIn}
+                    :new CubicEase{EasingMode=EasingMode.EaseOut},
+                FillBehavior=FillBehavior.HoldEnd};
+        }
+        static void Transit(FrameworkElement item,bool window,bool outgoing,int direction,Action done){
+            if(item==null){if(done!=null)done();return;}
+            // An outgoing animation starts from the current displayed opacity;
+            // resetting the former animation cannot create a fully opaque flash.
+            double previousOpacity=outgoing?item.Opacity:0;var prior=item.RenderTransform==null?Matrix.Identity:item.RenderTransform.Value;
+            ResetTransition(item);
+            if(!Enabled){if(done!=null)done();return;}
+            var state=transitions.GetOrCreateValue(item);int token=++state.Version;
+            int style=ChooseProfile();var pose=Pose(style,window,outgoing,direction,Full);
+            int ms=TransitionDuration(window,outgoing);
+            var scale=new ScaleTransform(1,1);var shift=new TranslateTransform();
+            var group=new TransformGroup();group.Children.Add(scale);group.Children.Add(shift);
+            item.RenderTransformOrigin=new Point(.5,.5);item.RenderTransform=group;
+            Func<double,double,double,DoubleAnimation> make=(from,to,current)=>TransitionValue(outgoing?current:from,outgoing?from:to,ms,outgoing);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,make(pose.Scale,1,prior.M11));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,make(pose.Scale,1,prior.M22));
+            shift.BeginAnimation(TranslateTransform.XProperty,make(pose.X,0,prior.OffsetX));
+            if(!outgoing&&Full&&style==1){
+                var settle=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.HoldEnd};
+                settle.KeyFrames.Add(new DiscreteDoubleKeyFrame(pose.Y,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                settle.KeyFrames.Add(new EasingDoubleKeyFrame(window?-2.5:-1.5,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms*.78)),Ease()));
+                settle.KeyFrames.Add(new EasingDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)),Ease()));
+                shift.BeginAnimation(TranslateTransform.YProperty,settle);
+            }else shift.BeginAnimation(TranslateTransform.YProperty,make(pose.Y,0,prior.OffsetY));
+            var fade=TransitionValue(outgoing?previousOpacity:0,outgoing?0:1,ms,outgoing);
+            bool complete=false;
+            Action finish=delegate{
+                if(complete||state.Version!=token)return;
+                complete=true;
+                if(state.Timer!=null){state.Timer.Stop();state.Timer=null;}
+                if(outgoing){if(done!=null)done();}
+                else ResetTransition(item);
+            };
+            fade.Completed+=delegate{finish();};
+            var timer=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background){
+                Interval=TimeSpan.FromMilliseconds(ms+120)};
+            timer.Tick+=delegate{timer.Stop();finish();};
+            state.Timer=timer;timer.Start();
+            item.BeginAnimation(UIElement.OpacityProperty,fade);
+        }
+        public static void WindowIn(FrameworkElement item){Transit(item,true,false,1,null);}
+        public static void PageIn(FrameworkElement item,int direction=1){Transit(item,false,false,direction,null);}
+        public static void WindowOut(FrameworkElement item,Action done){Transit(item,true,true,1,done);}
+        public static void PageOut(FrameworkElement item,Action done){Transit(item,false,true,1,done);}
         public static void MenuAnimation(){
             EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,new RoutedEventHandler(delegate(object sender,RoutedEventArgs args){
                 var m=sender as ContextMenu;
                 if(m==null||!Enabled)return;
                 m.ApplyTemplate();
                 var b=m.Template.FindName("flyout",m) as FrameworkElement;
-                if(b!=null)Entrance(b,5,0,151,.975);
+                if(b!=null)PageIn(b);
             }));
             EventManager.RegisterClassHandler(typeof(MenuItem),MenuItem.SubmenuOpenedEvent,new RoutedEventHandler(delegate(object sender,RoutedEventArgs args){
                 var item=sender as MenuItem;
                 if(item==null||!Enabled||!item.IsSubmenuOpen||args.OriginalSource!=item)return;
-                var b=item.Template.FindName("children",item) as FrameworkElement;
-                if(b!=null)Entrance(b,4,0,145,.982);
+                var popup=item.Template.FindName("PART_Popup",item) as System.Windows.Controls.Primitives.Popup;var b=popup==null?null:popup.Child as FrameworkElement;
+                if(b!=null)PageIn(b);
             }));
         }
         public static void Card(Button b){
@@ -138,7 +236,7 @@ namespace Xingyu {
                     child.RenderTransformOrigin=new Point(.5,.5);
                     press=new ScaleTransform(1,1);child.RenderTransform=press;
                 }
-                Scale(press,down&&Full?.945:1,down?82:260,!down);
+                int chosen=Profile==4?lastProfile:Profile;double compressed=chosen==1?.89:chosen==2?.94:chosen==3?.86:.96;Scale(press,down&&Full?compressed:1,down?76:225,!down&&chosen==1);
             };
             button.PreviewMouseLeftButtonDown+=delegate{change(true);};
             button.PreviewMouseLeftButtonUp+=delegate{if(press!=null)change(false);};

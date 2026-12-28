@@ -289,6 +289,32 @@ namespace Xingyu {
                 Check(strip.PeakAt(0)>strip.CurrentAt(0),"peak holds while spectrum bars smoothly fall");
                 strip.Configure(0,50);strip.ShowLevels(strong,true);double lowGain=strip.CurrentAt(0);strip.Configure(0,150);strip.ShowLevels(strong,true);
                 Check(strip.CurrentAt(0)>lowGain,"audio sensitivity changes visual response");
+                // Check palette families over a complete cycle, then compare real
+                // premultiplied pixels at several phases with the same audio signal.
+                Check(Enumerable.Range(0,144).All(i=>{var c=AudioStrip.CycleTone(i,0);return c.B>=c.R&&c.B>=c.G;}),
+                    "crystal cycle stays in an ice-blue/white color family");
+                Check(Enumerable.Range(0,144).Any(i=>{var c=AudioStrip.CycleTone(i,2);return c.R>c.B+45&&c.R>c.G+20;})&&
+                    Enumerable.Range(0,144).Any(i=>{var c=AudioStrip.CycleTone(i,2);return c.G>c.R+45&&c.G>c.B+20;}),
+                    "rainbow cycle has vivid warm and green colors");
+                Func<int,int,bool,byte[]> renderedStyle=delegate(int look,int advances,bool cycle){
+                    strip.Configure(look,100,cycle);strip.ShowLevels(strong,true);
+                    for(int j=0;j<advances;j++)strip.ShowLevels(strong,false);
+                    var bitmap=Paint(strip,520,56);var raw=new byte[520*56*4];bitmap.CopyPixels(raw,520*4,0);return raw;
+                };
+                Func<byte[],int> warmPixels=raw=>Enumerable.Range(0,raw.Length/4).Count(i=>raw[i*4+3]>=160&&raw[i*4+2]>raw[i*4]+20&&raw[i*4+2]>raw[i*4+1]+8);
+                Func<byte[],int> solidPixels=raw=>Enumerable.Range(0,raw.Length/4).Count(i=>raw[i*4+3]>=160);
+                foreach(bool cycle in new[]{false,true}){
+                    var ice=renderedStyle(0,0,cycle);var vivid=renderedStyle(2,0,cycle);
+                    Check(warmPixels(ice)==0&&warmPixels(vivid)>150&&solidPixels(vivid)>solidPixels(ice)*1.3,
+                        "same audio renders narrow cool crystal and wide saturated rainbow, cycle="+cycle);
+                }
+                for(int j=0;j<4;j++){
+                    var ice=renderedStyle(0,41,true);var vivid=renderedStyle(2,0,true);
+                    Check(warmPixels(ice)==0&&warmPixels(vivid)>150,
+                        "palette separation survives cycling phase "+j);
+                }
+                var iceBefore=renderedStyle(0,0,true);var iceAfter=renderedStyle(0,28,true);
+                Check(!iceBefore.SequenceEqual(iceAfter)&&warmPixels(iceAfter)==0,"crystal still flows without becoming rainbow");
                 strip.Configure(2,100,true);strip.ShowLevels(strong,true);
                 var beforeCycle=Paint(strip,520,22);beforeCycle.CopyPixels(pixels,520*4,0);var cyclePixels=(byte[])pixels.Clone();
                 int phase=strip.PalettePhase;for(int n=0;n<20;n++)strip.ShowLevels(strong,false);
@@ -302,7 +328,7 @@ namespace Xingyu {
         }
         static void More(){
             StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();
-            InstanceChecks();LoginChecks();ShelfChecks();AudioChecks();StoreChecks();WatcherChecks();DeltaChecks();
+            InstanceChecks();LoginChecks();ShelfChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();StoreChecks();WatcherChecks();DeltaChecks();
         }
     }
 }

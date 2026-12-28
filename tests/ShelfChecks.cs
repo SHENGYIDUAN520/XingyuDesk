@@ -10,6 +10,7 @@ namespace Xingyu {
     // Inspect the same controls and transforms as the running shelf. No on-screen
     // window, system DPI change, installed program or personal profile is needed.
     sealed partial class Shelf {
+        internal FrameworkElement PreviewMenuTarget(){return surface;}
         internal Grid AttachForLayout(double dpi){
             Content=null;
             var root=new Grid{UseLayoutRounding=true,SnapsToDevicePixels=true};
@@ -118,6 +119,200 @@ namespace Xingyu {
         }
     }
     partial class Preview {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+        static void Pump(int milliseconds){
+            var frame=new System.Windows.Threading.DispatcherFrame();
+            var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(milliseconds)};
+            timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        static IntPtr Native(Visual v){return ((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(v)).Handle;}
+        static void ProbeClick(FrameworkElement target,bool right=false){
+            var pt=target.PointToScreen(new Point(target.ActualWidth/2,target.ActualHeight/2));
+            int x=(int)pt.X,y=(int)pt.Y;
+            if(WindowFromPoint(new System.Drawing.Point(x,y))!=Native(target))
+                throw new InvalidOperationException("Test point is covered; refusing to click an unrelated window.");
+            SetCursorPos(x,y);mouse_event(right?8u:2u,0,0,0,UIntPtr.Zero);mouse_event(right?16u:4u,0,0,0,UIntPtr.Zero);Pump(350);
+        }
+        static void MenuProbe(){
+            var oldCursor=System.Windows.Forms.Cursor.Position;
+            var blank=UI.Box(null,"#1A2944",0);
+            var outside=new Window{Title="Xingyu menu regression: click target",Width=290,Height=170,Left=80,Top=80,Topmost=true,Content=blank,ShowInTaskbar=false};
+            var h=new Hub(true);Populate(h);var dock=new Shelf(h);h.Dock=dock;
+            dock.RefreshShelf();dock.Left=400;dock.Top=440;dock.Topmost=true;
+            try{
+                outside.Show();outside.Activate();dock.Show();Pump(350);
+                var target=(FrameworkElement)dock.PreviewMenuTarget();
+                var menu=new ContextMenu();int clicks=0;
+                menu.Items.Add(UI.Item("Safe test action",null,delegate{clicks++;}));
+                var parent=UI.Item("Submenu",null,null);
+                var child=UI.Item("Test child",null,delegate{clicks++;});parent.Items.Add(child);menu.Items.Add(parent);
+                UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(350);
+                Check(menu.IsOpen&&!menu.StaysOpen&&UI.MenuWatchActive,"no-activate dock menu opens with temporary outside listener");
+                ProbeClick(blank);
+                Check(!menu.IsOpen&&!UI.MenuWatchActive,"actual outside left click dismisses dock menu and removes listener");
+                UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(250);
+                ProbeClick(blank,true);
+                Check(!menu.IsOpen,"actual outside right click dismisses dock menu");
+                UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(250);
+                parent.IsSubmenuOpen=true;Pump(400);
+                Check(parent.IsSubmenuOpen&&menu.IsOpen&&child.IsVisible,"submenu remains available");
+                ProbeClick(child);
+                Check(clicks==1&&!menu.IsOpen,"submenu selection acts once and dismisses root");
+                UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(250);
+                var fg=GetForegroundWindow();
+                if(fg!=Native(blank)&&fg!=Native(menu)&&fg!=Native(target))throw new InvalidOperationException("Unexpected foreground; refusing to send Escape.");
+                keybd_event(27,0,0,UIntPtr.Zero);keybd_event(27,0,2,UIntPtr.Zero);Pump(350);
+                Check(!menu.IsOpen,"actual Escape dismisses dock menu");
+                var next=new ContextMenu();next.Items.Add(UI.Item("Other",null,null));
+                UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(200);
+                UI.ShowMenu(next,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(200);
+                Check(!menu.IsOpen&&next.IsOpen,"opening a new menu closes previous");
+                next.IsOpen=false;
+            }finally{
+                dock.Close();outside.Close();h.Dispose();System.Windows.Forms.Cursor.Position=oldCursor;
+            }
+        }
+        static void MenuTarget(){
+            var blank=UI.Box(null,"#283D59",0);
+            var targetWindow=new Window{Title="Xingyu isolated other process",Width=250,Height=170,Left=80,Top=80,Topmost=true,Content=blank,ShowInTaskbar=false};
+            targetWindow.Closed+=delegate{Application.Current.Shutdown();};
+            targetWindow.Show();targetWindow.Activate();targetWindow.UpdateLayout();
+            var p=blank.PointToScreen(new Point(blank.ActualWidth/2,blank.ActualHeight/2));
+            Console.WriteLine(Native(blank).ToInt64()+" "+(int)p.X+" "+(int)p.Y);Console.Out.Flush();
+            Application.Current.Run();
+        }
+        static void MenuCrossProbe(){
+            var oldCursor=System.Windows.Forms.Cursor.Position;
+            var path=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+            var info=new System.Diagnostics.ProcessStartInfo(path,"menu-target"){UseShellExecute=false,RedirectStandardOutput=true,CreateNoWindow=true};
+            var foreign=System.Diagnostics.Process.Start(info);
+            var h=new Hub(true);Populate(h);var dock=new Shelf(h);h.Dock=dock;
+            dock.RefreshShelf();dock.Left=400;dock.Top=440;dock.Topmost=true;
+            try{
+                var task=foreign.StandardOutput.ReadLineAsync();
+                if(!task.Wait(5000)||String.IsNullOrEmpty(task.Result))throw new InvalidOperationException("Other process target did not start");
+                var parts=task.Result.Split(' ');
+                var hwnd=new IntPtr(Int64.Parse(parts[0]));
+                var p=new System.Drawing.Point(Int32.Parse(parts[1]),Int32.Parse(parts[2]));
+                dock.Show();Pump(350);
+                var target=dock.PreviewMenuTarget();
+                var menu=new ContextMenu();int selected=0;
+                var parent=UI.Item("Submenu",null,null);var child=UI.Item("Test leaf",null,delegate{selected++;});parent.Items.Add(child);
+                menu.Items.Add(parent);menu.Items.Add(UI.Item("Safe action",null,delegate{selected++;}));
+                foreach(bool right in new[]{false,true,false}){
+                    UI.ShowMenu(menu,target,System.Windows.Controls.Primitives.PlacementMode.Top);Pump(250);
+                    Check(menu.IsOpen&&UI.MenuWatchActive,"cross-process listener registered");
+                    if(!right){parent.IsSubmenuOpen=true;Pump(250);Check(parent.IsSubmenuOpen&&child.IsVisible,"open child before cross-process click");}
+                    if(WindowFromPoint(p)!=hwnd)throw new InvalidOperationException("Other process target covered; refusing unrelated click");
+                    var sender=System.Threading.Tasks.Task.Run(delegate{System.Threading.Thread.Sleep(40);SetCursorPos(p.X,p.Y);mouse_event(right?8u:2u,0,0,0,UIntPtr.Zero);mouse_event(right?16u:4u,0,0,0,UIntPtr.Zero);});Pump(600);sender.Wait(1000);Console.WriteLine("Cross result: open="+menu.IsOpen+", watch="+UI.MenuWatchActive+", selected="+selected);
+                    Check(!menu.IsOpen&&!UI.MenuWatchActive&&selected==0,"other process "+(right?"right":"left")+" click closes entire tree, no spurious action");
+                }
+            }finally{
+                UI.CloseActiveMenu();dock.Close();h.Dispose();
+                if(!foreign.HasExited){foreign.CloseMainWindow();if(!foreign.WaitForExit(1200))foreign.Kill();}
+                foreign.Dispose();System.Windows.Forms.Cursor.Position=oldCursor;
+            }
+        }
+        static void DockMotionChecks(){
+            var p=new Prefs{Theme=3,DockPlayStyle=4,DockPlayStrength=100,Quality=4};
+            p.Strengths["Dock"]=100;
+            UI.ApplyLook(p);
+            Check(Json.Read<Prefs>("{\"Schema\":3,\"Pins\":[]}").DockPlayStyle==4&&
+                Files.Validate(new Prefs{DockPlayStyle=99,DockPlayStrength=-10}).DockPlayStyle==4&&
+                Files.Validate(new Prefs{DockPlayStrength=150}).DockPlayStrength==100&&
+                p.Clone().DockPlayStyle==4,"dock play styles persist and validate old preferences");
+            Check(DockMotionLayer.SelectStyle(4,0)==1&&DockMotionLayer.SelectStyle(4,1)==2&&
+                DockMotionLayer.SelectStyle(4,2)==3&&DockMotionLayer.SelectStyle(4,3)==1,
+                "surprise mode cycles all three effects");
+            double clock=0;var layer=new DockMotionLayer(()=>p,()=>clock);
+            layer.Measure(new Size(400,72));layer.Arrange(new Rect(0,0,400,72));layer.UpdateLayout();
+            try{
+                var rendered=new System.Collections.Generic.List<byte[]>();
+                for(int style=1;style<=3;style++){
+                    layer.Clear();p.DockPlayStyle=style;clock=0;
+                    layer.Pulse(new Point(200,36),true);clock=.24;layer.Advance(clock);
+                    var image=Paint(layer,400,72);byte[] raw=new byte[400*72*4];image.CopyPixels(raw,400*4,0);
+                    Check(raw.Where((b,i)=>i%4==3).Any(b=>b>0)&&!layer.IsHitTestVisible&&layer.Running,
+                        "dock play style "+style+" renders real non-interactive pixels");
+                    rendered.Add(raw);
+                    clock=1.0;layer.Advance(clock);
+                    Check(layer.Count==0&&!layer.Running,"dock play style "+style+" expires and stops its timer");
+                }
+                Check(!rendered[0].SequenceEqual(rendered[1])&&!rendered[1].SequenceEqual(rendered[2])&&
+                    !rendered[0].SequenceEqual(rendered[2]),"aurora, stars and sakura have distinct rendered frames");
+                clock=2;p.DockPlayStyle=4;for(int i=0;i<50;i++)layer.Pulse(new Point(200,36),true);
+                Check(layer.Count==DockMotionLayer.MaxBursts,"frequent clicks cannot accumulate unbounded particles");
+                p.DockPlayStyle=0;layer.Advance(clock);
+                Check(!layer.Running&&layer.Count==0,"turning dock play off immediately stops local bursts");
+                p.DockPlayStyle=4;p.DockPlayStrength=0;layer.Pulse(new Point(200,36),true);
+                Check(!layer.Running&&layer.Count==0,"zero intensity produces no animation");
+                p.DockPlayStrength=100;Check(!DockMotionLayer.Allowed(p,false),"reduced or paused global motion blocks local effect");
+                p.FxMask&=~(int)Fx.Dock;layer.Pulse(new Point(200,36),true);
+                Check(!layer.Running&&layer.Count==0,"dock effect switch also respects global settings");
+            }finally{layer.Clear();}
+        }
+        static void GlobalMotionProbe(){
+            var h=new Hub(true);Populate(h);
+            h.P.GlobalMotionStyle=1;h.P.GlobalMotionSpeed=100;h.P.Quality=4;h.P.MotionLevel=0;UI.ApplyLook(h.P);
+            var w=new Library(h);h.Window=w;
+            try{
+                w.Open("首页");Pump(550);
+                Check(w.IsVisible&&!w.ClosingNow&&w.WindowState==WindowState.Normal,"real library opening finishes normally");
+                w.Collapse();Pump(65);
+                Check(w.ClosingNow,"real library collapse animates before hiding");
+                w.Open("游戏库");Pump(650);
+                Check(w.IsVisible&&!w.ClosingNow&&w.WindowState==WindowState.Normal,"rapid reopen cancels pending collapse");
+                w.Collapse();Pump(650);
+                Check(!w.IsVisible&&!w.ClosingNow,"real library collapse hides and clears state");
+                w.Open("首页");Pump(520);w.MinimizeAnimated();Pump(600);
+                Check(w.WindowState==WindowState.Minimized&&!w.ClosingNow,"animated minimize preserves native minimized state");
+                w.Open("全部应用");Pump(550);
+                Check(w.WindowState==WindowState.Normal&&w.IsVisible&&!w.ClosingNow,"reopen after animated minimize restores visibility");
+                int count=0;w.AnimateShutdown(delegate{count++;});Pump(650);
+                Check(count==1,"exit animation completes exactly once");
+                w.Open("首页");Pump(550);h.P.GlobalMotionStyle=4;UI.ApplyLook(h.P);w.Collapse();Pump(650);w.Open("游戏库");Pump(650);
+                Check(w.IsVisible&&!w.ClosingNow,"random transition can collapse and reopen a real window");
+                h.P.MotionLevel=2;UI.ApplyLook(h.P);w.Collapse();
+                Check(!w.IsVisible&&!w.ClosingNow,"disable animations collapses immediately");
+            }finally{w.Close();h.Dispose();}
+        }
+        static void GlobalMotionChecks(){
+            var p=Files.Validate(new Prefs{Theme=3,GlobalMotionStyle=99,GlobalMotionSpeed=200,Quality=4});
+            Check(p.GlobalMotionStyle==4&&p.GlobalMotionSpeed==160&&new Prefs().GlobalMotionStyle==1&&p.Clone().GlobalMotionSpeed==160,
+                "new global motion preferences default, clamp and persist");
+            p.GlobalMotionStyle=4;UI.ApplyLook(p);
+            Check(p.Clone().GlobalMotionStyle==4&&Motion.Profiles.Length==5,"random global transition option persists and is selectable");
+            int[] chosen=Enumerable.Range(0,40).Select(i=>Motion.ChooseProfile()).ToArray();
+            Check(Enumerable.Range(0,10).All(n=>chosen.Skip(n*4).Take(4).Distinct().Count()==4),"random transition covers all four styles in each shuffled bag");
+            Check(Enumerable.Range(1,chosen.Length-1).All(i=>chosen[i]!=chosen[i-1]),"random transition never repeats adjacent styles across bag boundaries");
+            var fade=Motion.Pose(0,true,false,1,true);var bounce=Motion.Pose(1,true,false,1,true);
+            var left=Motion.Pose(2,false,false,-1,true);var right=Motion.Pose(2,false,false,1,true);var zoom=Motion.Pose(3,true,false,1,true);
+            Check(fade.X==0&&fade.Y==0&&fade.Scale==1&&bounce.Y>0&&bounce.Scale<1&&left.X<0&&right.X>0&&zoom.Scale<bounce.Scale,
+                "four transition styles use distinct bounded transforms");
+            Check(Motion.Pose(2,true,false,1,false).X==0&&Motion.Pose(3,true,true,1,false).Scale==1,
+                "reduced motion removes movement and scale");
+            p.GlobalMotionSpeed=60;UI.ApplyLook(p);int slow=Motion.TransitionDuration(true,false);
+            p.GlobalMotionSpeed=160;UI.ApplyLook(p);Check(Motion.TransitionDuration(true,false)<slow,"higher motion speed shortens window animation");
+            var view=new Border{Width=100,Height=100};int completed=0;
+            p.GlobalMotionStyle=1;p.GlobalMotionSpeed=160;UI.ApplyLook(p);
+            Motion.WindowOut(view,delegate{completed++;});
+            Motion.WindowIn(view);
+            Check(!Until(()=>completed!=0,650)&&view.Opacity==1&&view.RenderTransform.Value.IsIdentity,
+                "reopen cancels obsolete exit callbacks and restores visual base state");
+            Motion.WindowOut(view,delegate{completed++;});
+            Check(Until(()=>completed==1,800),"window-out completes through animation or bounded fallback");
+            Check(!Until(()=>completed!=1,300),"window-out completion is not duplicated");
+            Motion.ResetTransition(view);
+            p.MotionLevel=2;UI.ApplyLook(p);Motion.WindowOut(view,delegate{completed++;});
+            Check(completed==2&&view.Opacity==1&&view.RenderTransform.Value.IsIdentity,
+                "motion-off exit callback completes synchronously without transform");
+            p.MotionLevel=0;p.GlobalMotionSpeed=100;p.GlobalMotionStyle=1;UI.ApplyLook(p);
+        }
         static void ShelfChecks(){
             Check(Shelf.MinimizeRequest(0x112,0xf020)&&Shelf.MinimizeRequest(0x112,0xf023)&&
                 !Shelf.MinimizeRequest(0x112,0xf060)&&!Shelf.MinimizeRequest(0x18,0xf020),

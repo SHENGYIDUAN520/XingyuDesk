@@ -26,6 +26,7 @@ namespace Xingyu {
             if(p.Theme<0||p.Theme>=Themes.Length)p.Theme=0;
             if(p.MotionLevel<0||p.MotionLevel>=Levels.Length)p.MotionLevel=0;
             Motion.Level=p.MotionLevel;
+            Motion.Profile=Math.Max(0,Math.Min(4,p.GlobalMotionStyle));Motion.Speed=Math.Max(60,Math.Min(160,p.GlobalMotionSpeed));
             bool refresh=Theme!=p.Theme||AccentHex!=p.Accent||OpacitySetting!=p.GlassOpacity||BlurSetting!=p.Blur;
             Theme=p.Theme;
             Look=p;
@@ -115,6 +116,20 @@ namespace Xingyu {
                 P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，星空和湖面在前台缓缓流动":
                 P.MotionLevel==1?"保留短暂淡入淡出，停止位移、放大和场景循环":"立即切换页面，保留按钮高亮与键盘焦点";
             content.Children.Add(GroupPanel(SettingRow(UI.Star,"动画效果",note,buttons)));
+            Button profile=null;
+            profile=UI.LabelBtn(UI.Down,Motion.Profiles[Math.Max(0,Math.Min(4,P.GlobalMotionStyle))],delegate{
+                var m=new ContextMenu();
+                for(int i=0;i<Motion.Profiles.Length;i++){
+                    int n=i;m.Items.Add(UI.Item(Motion.Profiles[n],P.GlobalMotionStyle==n?UI.Check:null,delegate{
+                        P.GlobalMotionStyle=n;UI.ApplyLook(P);hub.Save();Rebuild(true);Motion.WindowIn(shell);
+                    }));
+                }
+                UI.Open(m,profile);
+            });
+            content.Children.Add(UI.Margin(GroupPanel(
+                SettingRow(UI.Star,"全局过渡风格","打开、收起、退出、页面和弹窗切换；随机不连续重复",profile),
+                SettingRow(UI.Clock,"动画速度","数值越高，过渡越短",RangeControl("全局动画速度",P.GlobalMotionSpeed,60,160,v=>{P.GlobalMotionSpeed=v;UI.ApplyLook(P);QueueLook();},"%")),
+                SettingRow(UI.Launch,"预览窗口过渡","立即播放当前进入动画",UI.LabelBtn(UI.Launch,"播放预览",delegate{Motion.WindowIn(shell);}))),0,9,0,0));
         }
     }
 }

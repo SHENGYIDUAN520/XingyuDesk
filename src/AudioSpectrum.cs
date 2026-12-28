@@ -211,34 +211,36 @@ namespace Xingyu {
         internal static bool Allowed(Prefs p,bool fullscreen,bool saving,bool motion){return p.AudioBars&&p.Quality>0&&p.MotionLevel<2&&!fullscreen&&!saving&&motion;}
         internal static double TopInset(bool enabled,int height){return enabled?Math.Max(28,Math.Max(18,Math.Min(80,height))+6):28;}
         public AudioStrip(){IsHitTestVisible=false;Focusable=false;Configure(0,100);pulse.Tick+=delegate{if(feed!=null)ShowLevels(feed.Levels);};}
-        static Color Tone(int n,int style){
-            double x=n/(double)(SpectrumAnalyzer.Bands-1);
-            if(style==2){
-                string[] stops={"#60DFFF","#6DFFA7","#F7DE77","#FF9D93","#D99CFF","#788DFF"};
-                double f=x*(stops.Length-1);int k=Math.Min(stops.Length-2,(int)f);
-                return UI.Mix(UI.Parse(stops[k]),UI.Parse(stops[k+1]),f-k);
-            }
-            if(style==1)return UI.Mix(UI.Parse("#73F4D6"),UI.Parse("#D1A4FF"),x);
-            return UI.Mix(UI.Parse("#63DFFF"),UI.Parse("#BC90FF"),x);
+        // A color cycle moves within each style's own palette, not one shared rainbow.
+        static readonly Color[][] palettes=new[]{
+            new[]{"#B7F5FF","#66D8FF","#4D94F3","#B9DFFF","#EAFBFF","#83D9F2","#B7F5FF"}.Select(UI.Parse).ToArray(),
+            new[]{"#4CFFD3","#58CDEB","#8C99FF","#DD8BFF","#8EE6F9","#4CFFD3"}.Select(UI.Parse).ToArray(),
+            new[]{"#27DFFF","#356BFF","#B747FF","#FF337F","#FF8A29","#F4E947","#25E9A3","#27DFFF"}.Select(UI.Parse).ToArray()
+        };
+        static readonly Brush iceEdge=UI.Paint(Color.FromArgb(134,255,255,255));
+        static Color Palette(int style,double fraction){
+            var colors=palettes[Math.Max(0,Math.Min(2,style))];
+            double t=Math.Max(0,Math.Min(1,fraction))*(colors.Length-1);
+            int k=Math.Min(colors.Length-2,(int)t);
+            return UI.Mix(colors[k],colors[k+1],t-k);
         }
-        static Color CycleTone(int n,int style){
-            string[] colors={"#54DDFF","#7895FF","#C67DFF","#FF79A7","#FFC25A","#6CFDC5","#54DDFF"};
-            double t=n/(double)PaletteSteps*(colors.Length-1);int k=Math.Min(colors.Length-2,(int)t);
-            Color c=UI.Mix(UI.Parse(colors[k]),UI.Parse(colors[k+1]),t-k);
-            return style==2?c:UI.Mix(c,Colors.White,style==1?.21:.10);
-        }
+        static Color Tone(int n,int style){return Palette(style,n/(double)(SpectrumAnalyzer.Bands-1));}
+        internal static Color CycleTone(int n,int style){return Palette(style,(n%PaletteSteps+PaletteSteps)%PaletteSteps/(double)PaletteSteps);}
         public void Configure(int look,int gain,bool animateColors=false){
             sensitivity=Math.Max(0.5,Math.Min(2.0,gain/100d));
             look=Math.Max(0,Math.Min(2,look));if(look==style&&cycle==animateColors)return;
             style=look;cycle=animateColors;
             for(int n=0;n<(cycle?PaletteSteps:SpectrumAnalyzer.Bands);n++){
                 Color c=cycle?CycleTone(n,style):Tone(n,style);
+                var top=UI.Mix(c,Colors.White,style==0?.87:style==1?.38:.10);
+                var bottom=style==0?UI.Mix(c,UI.Parse("#2867C6"),.38):style==2?UI.Mix(c,Colors.Black,.13):c;
                 var brush=new LinearGradientBrush(new GradientStopCollection{
-                    new GradientStop(UI.Alpha(UI.Mix(c,Colors.White,.48),246),0),
-                    new GradientStop(UI.Alpha(c,230),.37),
-                    new GradientStop(UI.Alpha(c,142),1)},new Point(.5,0),new Point(.5,1));
+                    new GradientStop(UI.Alpha(top,style==0?252:248),0),
+                    new GradientStop(UI.Alpha(c,style==2?249:209),style==0?.24:.45),
+                    new GradientStop(UI.Alpha(bottom,style==2?235:style==0?172:145),1)},new Point(.5,0),new Point(.5,1));
                 brush.Freeze();fill[n]=brush;
-                halo[n]=UI.Paint(UI.Alpha(c,23));caps[n]=UI.Paint(UI.Alpha(UI.Mix(c,Colors.White,.58),223));
+                halo[n]=UI.Paint(UI.Alpha(c,style==2?39:style==0?13:24));
+                caps[n]=UI.Paint(UI.Alpha(UI.Mix(c,Colors.White,style==0?.94:style==2?.16:.58),245));
             }
             InvalidateVisual();
         }
@@ -272,7 +274,7 @@ namespace Xingyu {
         }
         protected override void OnRender(DrawingContext dc){
             if(ActualWidth<8||ActualHeight<3||visual.All(v=>v<.025)&&peak.All(v=>v<.025))return;
-            double pitch=ActualWidth/visual.Length,w=Math.Max(.7,pitch*.62),radius=Math.Min(w/2,2.4),hmax=Math.Max(1,ActualHeight-3);
+            double pitch=ActualWidth/visual.Length,w=Math.Max(.7,pitch*(style==0?.44:style==2?.74:.62)),radius=Math.Min(w/2,style==0?1.2:3.3),hmax=Math.Max(1,ActualHeight-3);
             for(int n=0;n<visual.Length;n++){
                 double v=visual[n],p=peak[n],x=(n+.5)*pitch-w/2;
                 int colorIndex=cycle?(PalettePhase+n*PaletteSteps/visual.Length)%PaletteSteps:n;
@@ -281,7 +283,12 @@ namespace Xingyu {
                     if(v>.025){double extend=Math.Max(.5,v*half);dc.DrawRoundedRectangle(halo[colorIndex],null,new Rect(x-1,center-extend-.6,w+2,2*extend+1.2),radius,radius);dc.DrawRoundedRectangle(fill[colorIndex],null,new Rect(x,center-extend,w,2*extend),radius,radius);}
                     if(p>.06){double q=p*half;dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,Math.Max(0,center-q-1.5),w,1.5),.75,.75);dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,Math.Min(ActualHeight-1.5,center+q),w,1.5),.75,.75);}
                 }else{
-                    if(v>.025){double h=1+v*hmax,y=ActualHeight-h;dc.DrawRoundedRectangle(halo[colorIndex],null,new Rect(x-.8,Math.Max(0,y-.8),w+1.6,ActualHeight-Math.Max(0,y-.8)),radius,radius);dc.DrawRoundedRectangle(fill[colorIndex],null,new Rect(x,y,w,h),radius,radius);}
+                    if(v>.025){
+                        double h=1+v*hmax,y=ActualHeight-h;
+                        dc.DrawRoundedRectangle(halo[colorIndex],null,new Rect(x-.8,Math.Max(0,y-.8),w+1.6,ActualHeight-Math.Max(0,y-.8)),radius,radius);
+                        dc.DrawRoundedRectangle(fill[colorIndex],null,new Rect(x,y,w,h),radius,radius);
+                        if(style==0&&w>=2&&h>=5)dc.DrawRectangle(iceEdge,null,new Rect(x+.6,y+1,Math.Min(1,w*.24),h-2));
+                    }
                     if(p>.06){double y=Math.Max(0,ActualHeight-2-p*hmax);dc.DrawRoundedRectangle(caps[colorIndex],null,new Rect(x,y,w,1.6),.8,.8);}
                 }
             }
