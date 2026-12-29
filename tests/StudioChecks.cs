@@ -174,7 +174,11 @@ namespace Xingyu {
                     w.Navigate("特效中心");layout();
                     for(int tab=0;tab<3;tab++){
                         click("LayerTab"+tab);
-                        Check(w.Fits&&LogicalTreeHelper.FindLogicalNode(root,"FrameGrade4")!=null,"effects editor "+tab+" fits theme "+theme);
+                        var timing=LogicalTreeHelper.FindLogicalNode(root,"DisplayTiming") as TextBlock;
+                        Check(w.Fits&&timing!=null&&timing.Text.Length!=0&&timing.ActualWidth>0&&
+                            LogicalTreeHelper.FindLogicalNode(root,"OpenGlobalMotion")!=null&&
+                            Enumerable.Range(0,5).All(n=>LogicalTreeHelper.FindLogicalNode(root,"FrameGrade"+n)==null),
+                            "automatic timing replaces the five grades and fits editor "+tab+" on theme "+theme);
                     }
                     w.Navigate("启动栏");layout();
                     for(int tab=0;tab<3;tab++){
@@ -194,9 +198,24 @@ namespace Xingyu {
                 click("LayerTab1");click("LayerBubbles");
                 Check(h.P.Has(Fx.Bubbles)&&h.P.Clone().Has(Fx.Bubbles),"bubble layer works through the visible switch");
                 click("DesktopEffects");Check(h.P.EffectsEnabled&&h.P.Quality==4,"explicit apply to desktop keeps high refresh");
-                click("FrameGrade0");Check(!Motion.Enabled&&h.P.Has(Fx.Bubbles),"disable retains scene configuration");
-                click("FrameGrade4");click("DesktopEffects");
+                click("OpenGlobalMotion");click("GlobalMotion2");
+                Check(!Motion.Enabled&&h.P.Has(Fx.Bubbles)&&h.P.MotionLevel==2&&h.P.EffectsEnabled,"global off retains scene configuration");
+                click("OpenEffects");click("DesktopEffects");click("DesktopEffects");
+                Check(!Motion.Enabled&&h.P.MotionLevel==2&&h.P.EffectsEnabled&&!Atmosphere.Allowed(h.P,false,false,true),
+                    "re-applying desktop effects cannot override global off");
+                click("OpenGlobalMotion");click("GlobalMotion1");click("OpenEffects");
+                Check(!Motion.Full&&h.P.MotionLevel==1&&!Atmosphere.Allowed(h.P,false,false,true),
+                    "global gentle animation retains high refresh without a running scene");
+                click("DesktopEffects");click("DesktopEffects");
+                Check(h.P.MotionLevel==1&&h.P.Quality==4,"desktop toggle preserves reduced motion");
+                click("OpenGlobalMotion");click("GlobalMotion0");click("OpenEffects");click("DesktopEffects");
                 Check(!h.P.EffectsEnabled&&h.P.Quality==4&&w.Fits,"stop desktop while retaining high refresh interactions");
+                h.P.Quality=0;Files.Validate(h.P);UI.ApplyLook(h.P);
+                w.TabForTest(1);layout();click("ThemeChoice1");
+                Check(h.P.Theme==1&&h.P.MotionLevel==2&&!Motion.Enabled,"change themes without re-enabling a legacy off setting");
+                click("SettingTab2");click("GlobalMotion0");
+                Check(h.P.Quality==4&&h.P.MotionLevel==0&&h.P.Has(Fx.Bubbles)&&!h.P.EffectsEnabled,
+                    "full animation explicitly restores automatic high refresh and retains layers");
                 w.TabForTest(2);layout();
                 foreach(int style in LaunchCue.Choices){
                     click("LaunchChoice"+style);
@@ -226,9 +245,9 @@ namespace Xingyu {
                     w.ExampleClock();Save(Paint(root,w.Width,w.Height),name);
                     Console.WriteLine(name+" scroll="+w.Overflow);
                 };
-                foreach(int theme in new[]{3,2,5}){
+                foreach(int theme in new[]{3,2,5,1}){
                     h.P.Theme=theme;UI.ApplyLook(h.P);w.Navigate("特效中心");w.ShowGroup(0);
-                    w.RecipeForTest(theme==2?1:theme==5?2:0);draw("studio-"+theme);
+                    w.RecipeForTest(theme==2?1:theme==5||theme==1?2:0);draw("studio-"+theme);
                     if(theme==3){
                         w.ShowGroup(1);w.RecipeForTest(4);draw("studio-weather");
                         w.ShowGroup(2);w.RecipeForTest(5);draw("studio-interface");

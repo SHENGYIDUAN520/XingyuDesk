@@ -4,7 +4,7 @@ using System.Windows.Media;
 namespace Xingyu {
     // Seven original retained-vector art directions. No bitmaps, wallpaper capture,
     // shader loops or per-frame randomization. The crystal theme keeps its former art.
-    static class ThemeArt {
+    static partial class ThemeArt {
         static Brush B(string color){return UI.Paint(UI.Parse(color));}
         static Pen P(string color,double width){var p=new Pen(B(color),width);p.Freeze();return p;}
         static Brush G(string a,string b,double angle){var brush=new LinearGradientBrush(UI.Parse(a),UI.Parse(b),angle);brush.Freeze();return brush;}
@@ -56,6 +56,7 @@ namespace Xingyu {
             d.DrawEllipse(B("#FFFCEF"),null,new Point(x,y),r*.10,r*.10);
         }
         internal static void Hero(DrawingContext d,int theme,double width,double height){
+            if(theme==2){JadeHero(d,width,height);return;}
             d.PushTransform(new ScaleTransform(width/850,height/152));
             if(theme==0){
                 // Ivory stationery and crimson lacquer, with folded satin and a pearl moon.
@@ -83,19 +84,6 @@ namespace Xingyu {
                 foreach(var q in new[]{new[]{799d,29d,13d},new[]{772d,44d,16d},new[]{750d,68d,13d},new[]{718d,25d,11d},new[]{696d,86d,14d},new[]{654d,101d,12d}})Flower(d,q[0],q[1],q[2],q[0]%40,true);
                 var rand=new Random(21);for(int i=0;i<8;i++){double x=548+rand.NextDouble()*280,y=15+rand.NextDouble()*130;d.PushTransform(new RotateTransform(i*27,x,y));d.DrawEllipse(B("#94F0B6C1"),null,new Point(x,y),2,4);d.Pop();}
                 d.DrawRectangle(G("#FCFFFFFF","#00FFFFFF",0),null,new Rect(0,0,485,152));
-            }else if(theme==2){
-                // Black lacquer, champagne foil and angular metal inlays. Crisp luxury instead of brown sunrise.
-                d.DrawRectangle(G("#08090A","#212326",5),null,new Rect(0,0,850,152));
-                var gold=new LinearGradientBrush(new GradientStopCollection{
-                    new GradientStop(UI.Parse("#805E2A"),0),new GradientStop(UI.Parse("#F7DEA0"),.28),new GradientStop(UI.Parse("#C69948"),.55),new GradientStop(UI.Parse("#FEEDBB"),.77),new GradientStop(UI.Parse("#9B7137"),1)},35);
-                Path(d,"M 590,0 H 631 L 535,152 H 494 Z M 797,0 H 850 L 755,152 H 704 Z",gold);
-                Path(d,"M 618,0 H 637 L 543,152 H 524 Z M 820,0 H 831 L 736,152 H 725 Z",B("#101114"));
-                d.DrawEllipse(Glow("#66E9BE5C"),null,new Point(697,76),137,100);
-                Path(d,"M 666,27 L 737,27 762,76 737,125 666,125 641,76 Z",G("#111215","#292827",30),P("#E5CE8C",1.5));
-                Path(d,"M 701,40 L 737,76 701,112 665,76 Z",gold,P("#F9E7B7",.9));
-                Path(d,"M 701,54 L 722,76 701,98 680,76 Z",B("#131416"));
-                for(int i=0;i<8;i++)d.DrawLine(P("#37E8C474",.7),new Point(778+i*13,10),new Point(687+i*13,148));
-                d.DrawRectangle(G("#FA08090A","#0008090A",0),null,new Rect(0,0,478,152));
             }else if(theme==4){
                 // Bright coastal postcard: turquoise surf, warm sand, coral umbrella and stylized gulls.
                 d.DrawRectangle(G("#DAF5F1","#90D9E0",12),null,new Rect(0,0,850,152));
@@ -155,6 +143,51 @@ namespace Xingyu {
             }
             d.Pop();
         }
+        // Light celadon glaze, rainfall and concentric water rings. The illustration
+        // stays on the right so the name and content never compete with artwork.
+        static void JadeHero(DrawingContext d,double w,double h){
+            var rect=new Rect(0,0,w,h);
+            d.PushClip(new RectangleGeometry(rect,12,12));
+            d.DrawRectangle(G("#F7FDF9","#B9DED3",17),null,rect);
+            double scale=Math.Min(h/152,w/(w<150?228:318));
+            double x=w*(w<150?.68:.79),y=h*.51;
+            d.DrawEllipse(Glow("#ADFFFFFF"),null,new Point(x,y),156*scale,105*scale);
+            d.PushTransform(new TranslateTransform(x,y));
+            d.PushTransform(new ScaleTransform(scale,scale));
+            // A luminous porcelain dish seen slightly from above, with a rippling
+            // pool of translucent jade glaze and delicate engraved rim.
+            d.DrawEllipse(Glow("#6573AD9F"),null,new Point(11,38),122,35);
+            d.DrawEllipse(G("#E7FAF1","#7DBDAF",80),P("#E6FFFFFF",2),new Point(0,11),110,44);
+            d.DrawEllipse(G("#F6FEFA","#B0DBCE",64),P("#A67CBBAC",.9),new Point(0,-1),107,42);
+            d.DrawEllipse(G("#F3FFF8","#75BEAE",114),P("#DCFFFFFF",2),new Point(0,-1),86,31);
+            for(int i=0;i<5;i++){
+                double rx=15+i*15,ry=rx*.35;
+                d.DrawEllipse(null,P(i%2==0?"#BEFFFFFF":"#7399C7B8",.8),new Point(-6,-3),rx,ry);
+            }
+            var rain=new Random(629);
+            for(int i=0;i<17;i++){
+                double u=-92+rain.NextDouble()*184,v=-77+rain.NextDouble()*50;
+                d.DrawLine(P(i%3==0?"#BFFFFFFF":"#6682B8AF",.9),new Point(u,v),new Point(u-7,v+17));
+            }
+            Path(d,"M -5,-74 C -8,-57 -23,-42 -23,-29 C -23,-16 -9,-11 0,-16 C 11,-22 10,-34 4,-47 Z",
+                G("#B4FFFFFF","#A86FB6AC",95),P("#D5FFFFFF",1.2));
+            d.DrawEllipse(B("#CFFFFFFF"),null,new Point(-10,-32),3.1,8);
+            Glint(d,-64,-20,5,"#FFFFFFFF");Glint(d,55,13,4,"#F5FFFFFF");
+            d.Pop();d.Pop();
+            d.DrawRectangle(G("#F8F7FDF9","#00F7FDF9",0),null,new Rect(0,0,w*.59,h));
+            d.DrawRoundedRectangle(null,P("#80FFFFFF",1),new Rect(.5,.5,Math.Max(0,w-1),Math.Max(0,h-1)),12,12);
+            d.Pop();
+        }
+        static void JadeTrim(DrawingContext d,double w,double h,bool dock){
+            var x=w*.86;var y=h+(dock?9:28);
+            for(int i=0;i<4;i++)d.DrawEllipse(null,P(i%2==0?"#A3FFFFFF":"#5899BCAB",.85),
+                new Point(x,y),w*(.09+.062*i),dock?10+i*6:18+i*19);
+            for(int i=0;i<(dock?7:14);i++){
+                double xx=w*(.78+.21*(i+1)/(dock?8:15d)),yy=(i*17)%Math.Max(1,h*.17);
+                d.DrawLine(P("#6883BAB0",.72),new Point(xx,yy),new Point(xx-5,yy+11));
+            }
+            Glint(d,w*.93,8,dock?3:5,"#FFFFFF");
+        }
         internal static void Decor(DrawingContext d,int theme,double w,double h,bool dock){
             d.PushOpacity(dock?.64:.72);
             var bounds=new Rect(0,0,w,h);
@@ -170,12 +203,7 @@ namespace Xingyu {
                 for(int i=0;i<(dock?3:6);i++)Flower(d,x-i*15,y+i*8,dock?5:10+i%2*3,i*24,false);
                 for(int i=0;i<4;i++)d.DrawEllipse(B("#6FDFA0AC"),null,new Point(20+i*18,h-12-i*7),2.7,1.4);
             }else if(theme==2){
-                for(int i=0;i<3;i++){
-                    double x=w-i*9;double o=dock?24:55;
-                    d.DrawLine(P(i==1?"#84DAB65F":"#3FDAB65F",i==1?1.4:.7),new Point(x,0),new Point(x-o,o));
-                    d.DrawLine(P("#50DAB65F",.9),new Point(0,h-i*5),new Point(o,h-o-i*5));
-                }
-                d.DrawLine(P("#3DFAE3B1",.8),new Point(w*.73,h*.91),new Point(w*.97,h*.91));
+                JadeTrim(d,w,h,dock);
             }else if(theme==4){
                 for(int i=0;i<3;i++){
                     var geo=new StreamGeometry();using(var c=geo.Open()){

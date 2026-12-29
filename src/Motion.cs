@@ -10,7 +10,7 @@ namespace Xingyu {
     // All interaction clocks are short-lived. Explicit destinations and SnapshotAndReplace
     // let the cursor reverse a transition without accumulating clocks.
     static class Motion {
-        public static int Level,Quality=2,Profile=1,Speed=100;
+        public static int Level,Quality=EffectField.HighRefresh,Profile=1,Speed=100;
         public static readonly string[] Profiles={"轻盈淡入","弹性浮动","横向滑移","聚合缩放","随机过渡","纵向浮入","旋转轻展","宽窄舒展","对角滑入"};
         static readonly Random motionRandom=new Random();
         static readonly int[] randomProfiles={0,1,2,3,5,6,7,8};

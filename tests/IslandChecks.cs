@@ -11,6 +11,10 @@ namespace Xingyu {
         sealed class SamplePlayer:IIslandMedia {
             public volatile bool Cleared,Playing=true;
             public volatile int Commands;
+            public volatile int Jumps;
+            public long LastJump;
+            public readonly object Item=new object();
+            public TaskCompletionSource<bool> JumpGate=new TaskCompletionSource<bool>();
             public readonly TaskCompletionSource<IslandTrack> First=new TaskCompletionSource<IslandTrack>();
             public Task<IslandTrack> Read(){
                 if(!First.Task.IsCompleted)return First.Task;
@@ -19,6 +23,9 @@ namespace Xingyu {
             public void Clear(){Cleared=true;}
             public IslandTrack Snapshot(){
                 return new IslandTrack{Title="试听",Playing=Playing,CanPause=true,CanPlay=true,CanNext=true,CanPrevious=true,
+                    Item=Item,Duration=240,Range=new IslandRange(0,240*TimeSpan.TicksPerSecond,0,240*TimeSpan.TicksPerSecond),
+                    Position=LastJump/(double)TimeSpan.TicksPerSecond,
+                    Seek=ticks=>{LastJump=ticks;Jumps++;return JumpGate.Task;},
                     Send=command=>{Commands++;Playing=command!=IslandCommand.Pause;return Task.FromResult(true);}};
             }
         }
@@ -42,6 +49,36 @@ namespace Xingyu {
                 w.Face.Previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(300);
                 w.Face.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump(300);
                 Check(w.Face.Playing&&player.Commands==4,"skip actions refresh simulated media without sending system keys");
+                w.Face.Expand(true,false);Pump(150);
+                var bar=w.Face.Seek;var hwnd=Native(w.Face);
+                var point=bar.TranslatePoint(new Point(bar.ActualWidth/2,bar.ActualHeight/2),w.Face);
+                Check(w.Face.InputHitTest(point)==bar&&IslandHit(w,(int)point.X,(int)point.Y),
+                    "expanded native seek target is inside the non-activating face");
+                Check(bar.Begin(.35)&&bar.Preview==84,"native simulated seek preview starts");
+                foreach(int choice in new[]{100,150,0}){
+                    owner.P.IslandScale=choice;w.Reposition();Pump(70);
+                    var target=bar.TranslatePoint(new Point(bar.ActualWidth*.35,bar.ActualHeight/2),w.Face);
+                    var roundTrip=bar.PointFromScreen(w.Face.PointToScreen(target));
+                    Check(w.Face.Track.Item==player.Item&&bar.Dragging&&bar.Preview==84&&Math.Abs(roundTrip.X/bar.ActualWidth-.35)<.01&&
+                        w.Face.InputHitTest(target)==bar&&IslandHit(w,(int)target.X,(int)target.Y),
+                        "active seek remains aligned and captured at scale choice "+choice);
+                }
+                foreach(int t in new[]{2,1,3,0,4,5,6,7}){
+                    owner.P.Theme=t;UI.ApplyLook(owner.P);w.Configure(false);Pump(75);
+                    Check(Native(w.Face)==hwnd&&w.Face.Expanded&&w.Face.Playing&&bar.Dragging&&bar.Preview==84&&
+                        w.Face.Track.Item==player.Item,"same window keeps active session and drag on theme "+t);
+                }
+                bar.Finish(.75);w.Face.Pause.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(Until(()=>player.Jumps==1,1000)&&player.LastJump==180*TimeSpan.TicksPerSecond&&
+                    player.Commands==4&&!w.Face.Pause.IsEnabled&&!bar.Interactive,"simulated seek shares the command lock");
+                player.JumpGate.SetResult(true);
+                Check(Until(()=>w.Face.Track!=null&&w.Face.Track.Position==180&&bar.Interactive,1400),
+                    "acknowledged seek reads back the simulated timeline");
+                player.JumpGate=new TaskCompletionSource<bool>();bar.Begin(.5);bar.Finish(.625);
+                Check(Until(()=>player.Jumps==2,1000),"second simulated seek reaches player");
+                w.SetOccluded(true);player.JumpGate.SetResult(true);Pump(150);
+                Check(w.Face.Track==null&&!w.IsVisible&&!bar.Dragging&&player.Cleared,
+                    "late seek completion cannot restore a hidden player");
             }finally{w.Shutdown();}
         }
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
@@ -54,7 +91,7 @@ namespace Xingyu {
         static void IslandNativeChecks(){
             if(Displays.SessionInactive()==true||Displays.Fullscreen())
                 throw new InvalidOperationException("Interactive, unlocked desktop required for the native probe");
-            using(var h=new Hub(true){P=new Prefs{IslandEnabled=true,IslandMedia=false}}){
+            using(var h=new Hub(true){P=new Prefs{IslandEnabled=true,IslandMedia=false,IslandSide=1,IslandExpandMode=2,Quality=4}}){
                 UI.ApplyLook(h.P);
                 IntPtr before=GetForegroundWindow();
                 var window=h.Island=new IslandWindow(h);
@@ -67,10 +104,26 @@ namespace Xingyu {
                         "native hit testing passes through transparent space under and beside capsule");
                     window.Face.Expand(true);Pump(400);
                     Check(IslandHit(window,180,124)&&!IslandHit(window,1,1),"expanded face owns only its painted region");
+                    var screen=Displays.ScreenFor(h.P.Display,false);
+                    var dpi=Displays.Scale(screen);
+                    foreach(int choice in new[]{100,115,125,150,0}){
+                        h.P.IslandScale=choice;window.Reposition();Pump(90);
+                        var expected=IslandSize.Bounds(screen.Bounds,screen.WorkingArea,dpi,h.P.IslandSide,choice);
+                        var report=Json.Read<System.Collections.Generic.Dictionary<string,object>>(Json.Write(window.Measurement()));
+                        var tl=window.Face.PointToScreen(new Point(0,0));
+                        var br=window.Face.PointToScreen(new Point(IslandFace.FullWidth,IslandFace.FullHeight));
+                        Console.WriteLine("Island "+screen.Bounds.Width+"x"+screen.Bounds.Height+" dpi="+dpi+" choice="+choice+
+                            " pixels="+(br.X-tl.X)+"x"+(br.Y-tl.Y)+" expected="+expected.Size);
+                        Check((bool)report["automatic"]==(choice==0)&&(int)report["widthPx"]==expected.Width&&(int)report["heightPx"]==expected.Height&&
+                            window.Face.Expanded&&Native(window.Face)==hwnd&&Math.Abs(tl.X-expected.Left)<=1&&Math.Abs(tl.Y-expected.Top)<=1&&
+                            Math.Abs(br.X-expected.Right)<=1.5&&Math.Abs(br.Y-expected.Bottom)<=1.5&&
+                            IslandHit(window,330,148)&&!IslandHit(window,1,1)&&Displays.OnScreen(hwnd),
+                            "live sizing scales the entire window at choice "+choice+" without clipping or changing the anchor");
+                    }
                     SendMessage(hwnd,0x112,new IntPtr(0xF020),IntPtr.Zero);Pump(120);
                     Check(window.IsVisible&&window.WindowState==WindowState.Normal&&before==GetForegroundWindow(),"minimize command cannot hide island or take focus");
                     window.SetOccluded(true);Pump(100);
-                    Check(!window.IsVisible&&!window.Face.Expanded&&!window.Face.Playing,"fullscreen or lock hides, collapses and clears media");
+                    Check(!window.IsVisible&&!window.Face.Expanded&&!window.Face.Playing&&window.Measurement()==null,"fullscreen or lock hides, collapses and clears media");
                     h.P.IslandMedia=true;window.Configure(false);Pump(2200);
                     Console.WriteLine("Resume visible="+window.IsVisible+" foreground unchanged="+(before==GetForegroundWindow())+" expanded="+window.Face.Expanded+" mouse="+window.Face.Capsule.IsMouseOver+" playing="+window.Face.Playing+" geometry="+window.Face.Capsule.ActualWidth+"x"+window.Face.Capsule.ActualHeight+" hit="+IslandHit(window,180,20)+"/"+IslandHit(window,180,120));
                     Check(window.IsVisible&&IslandHit(window,180,20)&&!IslandHit(window,180,120),"resume restores compact window");
@@ -85,12 +138,49 @@ namespace Xingyu {
                 IslandCommands(h);
             }
         }
+        static void IslandSizeChecks(){
+            var qhd=new Area(-2560,60,2560,1440);
+            var work=new Area(-2560,105,2560,1395);
+            var fullHd=new Area(0,0,1920,1080);
+            var uhd=new Area(0,0,3840,2160);
+            var wide=new Area(0,0,3440,1440);
+            var portrait=new Area(0,0,1440,2560);
+            Check(IslandSize.Bounds(qhd,work,1,0,0)==new Area(-1505,113,450,215),
+                "1440p at 100 percent enlarges the physical island to 450x215 and ignores top taskbar for sizing");
+            Check(IslandSize.Bounds(qhd,work,1.25,0,0).Width==450&&IslandSize.Bounds(qhd,work,1.5,0,0).Width==540&&
+                IslandSize.Bounds(qhd,work,2,0,0).Width==720,"automatic QHD sizing avoids double magnification at 125, 150 and 200 percent DPI");
+            Check(IslandSize.Bounds(fullHd,fullHd,1,0,0).Width==360&&IslandSize.Bounds(fullHd,fullHd,1.25,0,0).Width==450,
+                "1080p keeps its existing size at native and scaled DPI");
+            Check(IslandSize.Bounds(uhd,uhd,1,0,0).Width==540&&IslandSize.Bounds(uhd,uhd,1.25,0,0).Width==540&&
+                IslandSize.Bounds(uhd,uhd,1.5,0,0).Width==540&&IslandSize.Bounds(uhd,uhd,2,0,0).Width==720,
+                "automatic 4K sizing keeps at least 150 percent physical size");
+            Check(IslandSize.Bounds(wide,wide,1,0,0).Width==450&&IslandSize.Bounds(portrait,portrait,1,0,0).Width==450,
+                "ultrawide and portrait QHD use the shorter monitor edge");
+            Check(IslandSize.Bounds(qhd,work,1,0,100).Width==360&&IslandSize.Bounds(qhd,work,1,0,150).Width==540&&
+                IslandSize.Bounds(qhd,work,1.25,0,120).Width==540,"manual sizing is relative to system scale and replaces automatic sizing");
+            foreach(int choice in new[]{-20,1,99,151,880}){
+                var p=Files.Validate(new Prefs{IslandScale=choice,IslandSide=2,IslandMedia=false,Theme=5});
+                Check(p.IslandScale==0&&p.Theme==5&&!p.IslandMedia&&p.IslandSide==2,"invalid scale safely returns to automatic "+choice);
+            }
+            foreach(int side in new[]{0,1,2}){
+                foreach(double dpi in new[]{1,1.25,1.5,1.75,2,2.25,2.5,3,3.5,4})
+                foreach(int choice in new[]{0,100,105,115,125,135,145,150})
+                foreach(var area in new[]{work,new Area(-880,-600,800,480),new Area(20,40,315,170),new Area(30,80,901,111)}){
+                    var frame=IslandSize.Bounds(qhd,area,dpi,side,choice);
+                    if(!area.Contains(frame)||side==0&&Math.Abs(2*(frame.Left-area.Left)+frame.Width-area.Width)>1||
+                        Math.Abs(frame.Width/360d-frame.Height/172d)>.005)
+                        throw new InvalidOperationException("Island clipped or stretched "+area+" "+frame+" "+choice+" "+dpi);
+                }
+                Check(true,"scaled island fits at ten DPIs with wide, narrow, negative and short work areas on side "+side);
+            }
+        }
         static void IslandChecks(){
+            IslandThemeChecks();IslandSeekChecks();IslandSizeChecks();
             Check(Displays.Inactive(1,0,0)==true&&Displays.Inactive(1,4,1)==true&&Displays.Inactive(1,0,1)==false&&
                 Displays.Inactive(2,0,0)==null&&Displays.Inactive(1,0,-1)==null,
                 "locked startup and disconnect block media until an interactive session is available");
             var old=Json.Read<Prefs>("{\"Schema\":3,\"Quality\":4,\"Pins\":[\"keep\"]}");
-            Check(!old.IslandEnabled&&old.IslandMedia&&old.IslandSide==0,"existing profiles keep desktop and opt into island explicitly");
+            Check(!old.IslandEnabled&&old.IslandMedia&&old.IslandSide==0&&old.IslandScale==0,"existing profiles keep desktop and use automatic island size");
             old.IslandEnabled=true;old.IslandMedia=false;old.IslandSide=2;
             var saved=old.Clone();
             Check(saved.IslandEnabled&&!saved.IslandMedia&&saved.IslandSide==2&&saved.Pins[0]=="keep"&&saved.Quality==4,"island options round-trip independently of dock and quality");
@@ -105,7 +195,7 @@ namespace Xingyu {
                 "media strings are single-line and bounded without splitting surrogate pairs");
             Check(IslandMeters.Load(200,800)==75&&IslandMeters.Load(0,0)<0&&IslandMeters.Load(101,100)<0&&
                 IslandMeters.Load(0,1)==100&&IslandMeters.Load(1,1)==0,"CPU busy fraction rejects invalid and stale counters");
-            var now=new DateTimeOffset(2026,12,28,17,26,38,TimeSpan.FromHours(8));
+            var now=new DateTimeOffset(2026,12,29,20,36,18,TimeSpan.FromHours(8));
             var song=new IslandTrack{Playing=true,Title="晚风经过海岸",Artist="星屿电台",
                 CanPrevious=true,CanNext=true,CanPause=true,Position=78,Duration=234,Updated=now.AddSeconds(-5),Rate=2};
             Check(song.Elapsed(now)==88&&song.Elapsed(now.AddHours(1))==234&&song.Elapsed(now.AddHours(-1))==78,
@@ -137,7 +227,7 @@ namespace Xingyu {
                     double scale=percent/100d;
                     foreach(var area in new[]{new Area(-1920,-1030,1920,1030),new Area(40,80,980,640),new Area(0,0,800,480)})
                     foreach(int side in new[]{0,1,2}){
-                        var b=IslandWindow.Placement(area,scale,side);
+                        var b=IslandSize.Bounds(area,area,scale,side,0);
                         if(!area.Contains(b)||side==0&&Math.Abs(2*(b.Left-area.Left)+b.Width-area.Width)>1)
                             throw new InvalidOperationException("Off-screen island at "+percent+"% side "+side);
                     }
@@ -162,7 +252,11 @@ namespace Xingyu {
                 }
                 face.Stop();
                 Check(!face.Playing&&face.Track==null,"island clean shutdown and real WPF layout at ten DPIs, four states, three placements");
-                if(render)IslandPreview(now,song,paused);
+                if(render){
+                    var previous=UI.Look;
+                    try{UI.ApplyLook(new Prefs{Theme=1,MotionLevel=2});IslandPreview(now,ExampleSong(),paused);}
+                    finally{UI.ApplyLook(previous);}
+                }
             }finally{Motion.Level=level;}
         }
         static void IslandPreview(DateTimeOffset now,IslandTrack song,IslandTrack paused){

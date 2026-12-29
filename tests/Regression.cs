@@ -16,7 +16,6 @@ namespace Xingyu {
         internal void ChooseResult(int index){SelectResult(index);}
         internal int Materialized {get{return currentButtons.Count(x=>x!=null);}}
         internal bool IsRealized(int n){return currentButtons[n]!=null;}
-        internal void GradeForTest(int n){SetGrade(n);}
         internal void ToggleForTest(Fx fx){ToggleEffect(fx);}
         internal void ShowGroup(int n){effectsTab=n;Rebuild(false);}
         internal object Heading {get{return content.Children[0];}}
@@ -56,7 +55,7 @@ namespace Xingyu {
                 var legacy=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
                 legacy.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#72ADFF"};
                 UI.ValidateMaterials(legacy);
-                Check(legacy.ThemeDesignRevision==9&&UI.Material(legacy,0).Glass&&UI.Material(legacy,0).Accent==UI.ThemeDefaultAccents[0]&&legacy.Accent=="#B72F65"&&legacy.GlassOpacity==64&&legacy.Blur==48,
+                Check(legacy.ThemeDesignRevision==10&&UI.Material(legacy,0).Glass&&UI.Material(legacy,0).Accent==UI.ThemeDefaultAccents[0]&&legacy.Accent=="#B72F65"&&legacy.GlassOpacity==64&&legacy.Blur==48,
                     "redesign migration replaces only old non-crystal materials");
                 UI.Material(legacy,0).Accent="#EFBA52";UI.ValidateMaterials(legacy);
                 Check(UI.Material(legacy,0).Accent=="#EFBA52","material migration only runs once");
@@ -69,7 +68,7 @@ namespace Xingyu {
                 upgrade.ThemeMaterials["7"]=new ThemeMaterial{Glass=false,Accent="#000000"};
                 upgrade.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
                 UI.ValidateMaterials(upgrade);
-                Check(upgrade.ThemeDesignRevision==9&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
+                Check(upgrade.ThemeDesignRevision==10&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
                     UI.Material(upgrade,1).Accent=="#AABBCC"&&UI.Material(upgrade,2).Accent=="#DCB055"&&UI.Material(upgrade,6).Accent=="#9C7744"&&new[]{0,4,5,7}.All(n=>UI.Material(upgrade,n).Accent==UI.ThemeDefaultAccents[n]&&UI.Material(upgrade,n).Glass)&&upgrade.Accent=="#B72F65"&&upgrade.ThemeMaterials.Count==7,
                     "replace only four retired themes while preserving the four kept themes");
                 var reference=new Prefs{Theme=4,ThemeDesignRevision=4};
@@ -77,20 +76,20 @@ namespace Xingyu {
                 reference.ThemeMaterials["4"]=new ThemeMaterial{Glass=true,Accent="#1264DC",Opacity=96,Blur=10};
                 reference.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
                 UI.ValidateMaterials(reference);
-                Check(reference.ThemeDesignRevision==9&&UI.Material(reference,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(reference,0).Glass&&UI.Material(reference,0).Opacity==UI.DefaultOpacity[0]&&UI.Material(reference,0).Blur==UI.DefaultBlur[0]&&
+                Check(reference.ThemeDesignRevision==10&&UI.Material(reference,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(reference,0).Glass&&UI.Material(reference,0).Opacity==UI.DefaultOpacity[0]&&UI.Material(reference,0).Blur==UI.DefaultBlur[0]&&
                    UI.Material(reference,4).Accent==UI.ThemeDefaultAccents[4]&&UI.Material(reference,4).Opacity==UI.DefaultOpacity[4]&&UI.Material(reference,4).Blur==UI.DefaultBlur[4]&&UI.Material(reference,6).Accent=="#9C7744",
                    "retire old hardware theme slots but preserve other customized themes");
                 var pastel=new Prefs{Theme=7,ThemeDesignRevision=5};
                 foreach(int t in new[]{0,1,2,4,5,6,7})pastel.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
                 UI.ValidateMaterials(pastel);
-                Check(pastel.ThemeDesignRevision==9&&pastel.Theme==7&&new[]{0,4,5,7}.All(t=>UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent==UI.ThemeDefaultAccents[t])&&
+                Check(pastel.ThemeDesignRevision==10&&pastel.Theme==7&&new[]{0,4,5,7}.All(t=>UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent==UI.ThemeDefaultAccents[t])&&
                     new[]{1,2,6}.All(t=>!UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent=="#AB12CC"&&UI.Material(pastel,t).Opacity==91&&UI.Material(pastel,t).Blur==7),
                     "older migration removes retired palettes while preserving unretired themes");
                 var candy=new Prefs{Theme=5,ThemeDesignRevision=6};
                 candy.ThemeMaterials["5"]=new ThemeMaterial{Accent="#9165C8",Opacity=76,Blur=42};
                 candy.ThemeMaterials["1"]=new ThemeMaterial{Accent="#B74478",Opacity=77,Blur=34};
                 UI.ValidateMaterials(candy);
-                Check(candy.ThemeDesignRevision==9&&UI.Material(candy,5).Accent==UI.ThemeDefaultAccents[5]&&UI.Material(candy,5).Opacity==UI.DefaultOpacity[5]&&UI.Material(candy,1).Opacity==77,
+                Check(candy.ThemeDesignRevision==10&&UI.Material(candy,5).Accent==UI.ThemeDefaultAccents[5]&&UI.Material(candy,5).Opacity==UI.DefaultOpacity[5]&&UI.Material(candy,1).Opacity==77,
                     "macaron redesign migrates the old default accent and opacity without changing cherry");
                 UI.ApplyLook(candy);
                 Check(UI.B("#0D152A").Color.G>UI.B("#0D152A").Color.R&&UI.B("#192A44").Color.R>UI.B("#192A44").Color.B&&
@@ -99,7 +98,7 @@ namespace Xingyu {
                 var retired=new Prefs{Theme=4,ThemeDesignRevision=7,Accent="#B72F65",GlassOpacity=67,Blur=44};
                 foreach(int t in new[]{0,1,2,4,5,6,7})retired.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
                 UI.ValidateMaterials(retired);
-                Check(retired.ThemeDesignRevision==9&&new[]{0,4}.All(t=>UI.Material(retired,t).Glass&&UI.Material(retired,t).Accent==UI.ThemeDefaultAccents[t])&&
+                Check(retired.ThemeDesignRevision==10&&new[]{0,4}.All(t=>UI.Material(retired,t).Glass&&UI.Material(retired,t).Accent==UI.ThemeDefaultAccents[t])&&
                     new[]{1,2,5,6,7}.All(t=>UI.Material(retired,t).Accent=="#AB12CC"&&!UI.Material(retired,t).Glass)&&retired.Accent=="#B72F65"&&retired.GlassOpacity==67&&retired.Blur==44,
                     "coast and silk update replaces only the two former hardware theme slots");
                 var refined=new Prefs{Theme=1,ThemeDesignRevision=8};
@@ -108,9 +107,21 @@ namespace Xingyu {
                 refined.ThemeMaterials["2"]=new ThemeMaterial{Accent="#AFBCDA",Opacity=92,Blur=15};
                 refined.ThemeMaterials["4"]=new ThemeMaterial{Accent="#6FBDDA",Opacity=89,Blur=31};
                 UI.ValidateMaterials(refined);
-                Check(refined.ThemeDesignRevision==9&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
-                    UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&!UI.ThemeIsLight(2),
-                    "porcelain silk and gold renovation updates only their former defaults; retains custom schemes");
+                Check(refined.ThemeDesignRevision==10&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
+                    UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&UI.ThemeIsLight(2),
+                    "porcelain silk and jade renovation updates only their former defaults; retains custom schemes");
+                var jadeDefault=new Prefs{Theme=2,ThemeDesignRevision=9};
+                jadeDefault.ThemeMaterials["2"]=new ThemeMaterial{Accent="#E5BD61",Opacity=94,Blur=18};
+                UI.ValidateMaterials(jadeDefault);
+                Check(jadeDefault.ThemeDesignRevision==10&&jadeDefault.Theme==2&&UI.Material(jadeDefault,2).Accent==UI.ThemeDefaultAccents[2]&&
+                    UI.Material(jadeDefault,2).Opacity==UI.DefaultOpacity[2]&&UI.Material(jadeDefault,2).Blur==UI.DefaultBlur[2],
+                    "jade migrates only retired gold default values");
+                var jadeCustom=new Prefs{Theme=2,ThemeDesignRevision=9};
+                jadeCustom.ThemeMaterials["2"]=new ThemeMaterial{Glass=false,Accent="#815B9A",Opacity=75,Blur=12};
+                UI.ValidateMaterials(jadeCustom);
+                Check(jadeCustom.Theme==2&&!UI.Material(jadeCustom,2).Glass&&UI.Material(jadeCustom,2).Accent=="#815B9A"&&
+                    UI.Material(jadeCustom,2).Opacity==75&&UI.Material(jadeCustom,2).Blur==12,
+                    "jade migration preserves customized glass, accent, opacity and blur");
                 refined.Theme=0;UI.ApplyLook(refined);
                 Check(UI.B("#FDFBFC").Color.R>240&&UI.B(UI.White).Color.R<110&&UI.B("#0D152A").Color.G<45,"silk uses ivory content text and a dark red sidebar with light brand");
                 var p=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
@@ -330,8 +341,8 @@ namespace Xingyu {
             w.ShowGroup(2);layout();Check(w.Fits,"launcher controls fit viewport");
             w.ToggleForTest(Fx.Snow);w.ToggleForTest(Fx.Petals);
             Check(h.P.Has(Fx.Petals)&&h.P.Has(Fx.Snow),"combine effect switches");
-            w.GradeForTest(0);Check(!Motion.Enabled,"disable all via quality control");
-            w.GradeForTest(2);Check(h.P.Has(Fx.Snow)&&h.P.Has(Fx.Petals),"restore quality without clearing effect selections");
+            w.Look(h.P.Theme,2);Check(!Motion.Enabled,"disable all via global animation control");
+            w.Look(h.P.Theme,0);Check(h.P.Has(Fx.Snow)&&h.P.Has(Fx.Petals),"restore global animation without clearing effect selections");
             for(int theme=0;theme<UI.Themes.Length;theme++){
                 h.P.Theme=theme;
                 // deliberately customize every theme, then restore just the selected one.
@@ -405,14 +416,43 @@ namespace Xingyu {
             hideSwitch=LogicalTreeHelper.FindLogicalNode(root,"HideOnLaunchSwitch") as Button;
             hideSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(h.P.HideOnLaunch==originalHide,"auto collapse switch can restore original choice");
-            w.TabForTest(3);layout();
+            w.Navigate("灵动岛");layout();
+            var example=LogicalTreeHelper.FindLogicalNode(root,"IslandExampleToggle") as Button;
+            var clock=LogicalTreeHelper.FindLogicalNode(root,"IslandExampleClock") as IslandFace;
+            var music=LogicalTreeHelper.FindLogicalNode(root,"IslandExamplePlayer") as IslandFace;
+            Check(example!=null&&clock!=null&&music!=null&&clock.Expanded&&music.PlayerVisible,"island shortcut opens the themed preview");
+            example.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(!clock.Expanded&&!music.Expanded&&!h.P.IslandEnabled&&h.Island==null,"preview collapses both examples without enabling a desktop window");
+            example.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(clock.Expanded&&music.PlayerVisible,"preview restores both expanded panels");
+            var sizeSlider=LogicalTreeHelper.FindLogicalNode(root,"IslandScaleSlider") as Slider;
+            var autoSize=LogicalTreeHelper.FindLogicalNode(root,"IslandScaleAuto") as Button;
+            var sizeHint=LogicalTreeHelper.FindLogicalNode(root,"IslandDimensions") as TextBlock;
+            Check(sizeSlider!=null&&sizeHint!=null&&autoSize!=null&&h.P.IslandScale==0&&w.Fits,
+                "island size controls and both preview faces fit in settings");
+            var originalSize=sizeSlider.Value;
+            sizeSlider.Value=115;layout();
+            var clockWidth=clock.TransformToAncestor(root).TransformBounds(new Rect(clock.RenderSize)).Width;
+            sizeSlider.Value=150;layout();
+            var large=clock.TransformToAncestor(root).TransformBounds(new Rect(clock.RenderSize));
+            var second=music.TransformToAncestor(root).TransformBounds(new Rect(music.RenderSize));
+            Check(h.P.IslandScale==150&&Files.Validate(h.P.Clone()).IslandScale==150&&!h.P.IslandEnabled&&h.Island==null&&
+                w.Fits&&large.Width>clockWidth*1.28&&large.Right<second.Left&&Math.Abs(large.Width-second.Width)<1&&sizeHint.Text.Contains("手动"),
+                "size slider changes both previews proportionally without overlap or enabling the island");
+            autoSize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+            Check(h.P.IslandScale==0&&sizeSlider.Value==originalSize&&sizeHint.Text.Contains("跟随屏幕")&&w.Fits,
+                "restore automatic scale and current display dimensions in the existing page");
+            foreach(int mode in new[]{1,2,0}){
+                ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandExpand"+mode)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
+                Check(h.P.Clone().IslandExpandMode==mode&&!h.P.IslandEnabled,"island expansion choice is independent of visibility "+mode);
+            }
             var islandSwitch=LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch") as Button;
             Check(islandSwitch!=null&&!h.P.IslandEnabled,"island switch is present in settings");
             islandSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(h.P.IslandEnabled&&h.Island==null&&h.P.IslandMedia,"demo can toggle island without opening a real window");
             ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(!h.P.IslandEnabled,"island switch can restore original choice");
-            w.TabForTest(1);layout();
+            ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandThemeLink")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             var startupSwitch=LogicalTreeHelper.FindLogicalNode(root,"StartupRandomThemeSwitch") as Button;
             int savedTheme=h.P.Theme;
             Check(startupSwitch!=null&&startupSwitch.IsEnabled,"startup random theme switch exists in settings");

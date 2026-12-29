@@ -31,8 +31,10 @@ namespace Xingyu {
             p.Theme=p.Schema<2?3:Limit(p.Theme,0,UI.Themes.Length-1);
             BootTheme.Validate(p);
             p.MotionLevel=Limit(p.MotionLevel,0,2);p.Size=Limit(p.Size,0,2);p.Gap=Limit(p.Gap,3,160);
-            // Do not opt into high refresh when repairing a corrupt setting.
-            if(p.Quality!=EffectField.HighRefresh)p.Quality=Limit(p.Quality,0,3);
+            // The old master-off grade must survive a theme change. Invalid legacy
+            // values stay safely off until the user explicitly enables animation.
+            if(p.Quality<=0||p.Quality>EffectField.HighRefresh){p.Quality=0;p.MotionLevel=2;}
+            else p.Quality=EffectField.HighRefresh;
             p.GlassOpacity=Limit(p.GlassOpacity,64,98);p.Blur=Limit(p.Blur,0,48);
             UI.ValidateMaterials(p);
             p.AudioStyle=Limit(p.AudioStyle,0,2);p.AudioHeight=Limit(p.AudioHeight,18,80);
@@ -45,6 +47,8 @@ namespace Xingyu {
             p.AudioWidth=Limit(p.AudioWidth,35,100);p.AudioSensitivity=Limit(p.AudioSensitivity,50,200);
             p.DockPlayStyle=Limit(p.DockPlayStyle,0,4);p.DockPlayStrength=Limit(p.DockPlayStrength,0,100);
             if(p.IslandSide<0||p.IslandSide>2)p.IslandSide=0;
+            if(p.IslandExpandMode<0||p.IslandExpandMode>2)p.IslandExpandMode=0;
+            p.IslandScale=IslandSize.Normalize(p.IslandScale);
             p.Accent=UI.Hex(p.Accent,"#2562D6");p.ParticleColor=UI.Hex(p.ParticleColor,"#98DFFF");
             p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
             p.FxMask&=(int)(Atmosphere.World|Fx.Dock|Fx.Shine|Fx.Sky);

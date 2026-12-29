@@ -51,11 +51,10 @@ namespace Xingyu {
         TextBlock rateText,refreshBadge,effectStatus;
         string rateDevice;
         static readonly string[] slices={"环境","天气与鼠标","界面"};
-        static readonly string[] grades={"关闭","节能","均衡","华丽","高刷"};
         static readonly Fx[] layers={Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles,
             Fx.Rain,Fx.Bubbles,Fx.Silk,Fx.Trail,Fx.Ripple,Fx.Burst,Fx.Dock,Fx.Shine,Fx.Sky};
         static readonly string[] titles={"冬日飞雪","星海幻梦","樱花飘落","萤火森林","极光幻彩","光点粒子",
-            "绵绵细雨","晶莹气泡","柔和流光","光粒拖尾","点击涟漪","星光绽放","启动栏弹性","悬浮高光","星空与湖面"};
+            "绵绵细雨","晶莹气泡","柔和流光","光粒拖尾","点击涟漪","星光绽放","启动栏弹性","悬浮高光","星空动效"};
         static readonly string[] symbols={"\uE9CA",UI.Star,"\uE8D9","\uE706","\uE790","\uE734",
             "\uE9C4","\uE91B","\uE9D9","\uE962","\uE91B","\uE735",UI.Apps,"\uE734","\uE706"};
         readonly DispatcherTimer fxSave=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(160)};
@@ -77,12 +76,6 @@ namespace Xingyu {
                 fxSave.Stop();fxSave.Start();
             }
         }
-        void SetGrade(int grade){
-            P.Quality=Math.Max(0,Math.Min(grade,grades.Length-1));
-            if(P.Quality>0&&P.MotionLevel!=0)P.MotionLevel=0;
-            if(P.Quality==0)hub.StopLaunchCue();
-            UpdateFx(true);
-        }
         void ToggleEffect(Fx f){
             P.FxMask^=(int)f;UpdateFx(true);
             if(hub.Dock!=null&&f==Fx.Dock&&P.Has(f))hub.Dock.PreviewMotion();
@@ -90,8 +83,6 @@ namespace Xingyu {
         void ToggleWorld(){
             P.EffectsEnabled=!P.EffectsEnabled;
             if(P.EffectsEnabled){
-                if(P.Quality==0)P.Quality=2;
-                P.MotionLevel=0;
                 if(((Fx)P.FxMask&Atmosphere.World)==0)P.FxMask|=(int)Fx.Stars;
                 if(P.FxOpacity==0)P.FxOpacity=75;
             }
@@ -207,7 +198,7 @@ namespace Xingyu {
             return hz>target?hz+" Hz  ·  "+target+" FPS":"跟随屏幕  ·  "+hz+" Hz";
         }
         void UpdateRate(bool force=true){
-            if(rateText==null&&refreshBadge==null&&(skyBanner==null||!UI.IsGlass||P.Quality!=EffectField.HighRefresh))return;
+            if(rateText==null&&refreshBadge==null&&(skyBanner==null||!SkyLife.AnimatedTheme||P.Quality!=EffectField.HighRefresh))return;
             var screen=Displays.ScreenOf(this);
             if(!force&&screen.DeviceName==rateDevice)return;
             rateDevice=screen.DeviceName;
@@ -215,35 +206,35 @@ namespace Xingyu {
             if(skyBanner!=null)skyBanner.DisplayChanged(hz);
             if(refreshBadge!=null)refreshBadge.Text=Displays.RefreshLabel(hz);
             if(rateText==null)return;
-            int quality=P.MotionLevel==0?P.Quality:0;
-            rateText.Text=RateLabel(quality,hz);
+            int quality=Motion.Full?P.Quality:0;
+            rateText.Text=quality==0?StateHint():RateLabel(quality,hz);
             rateText.ToolTip=String.Join("\n",System.Windows.Forms.Screen.AllScreens.Select((s,i)=>{
                 int refresh=Displays.RefreshRate(s);
-                return "显示器 "+(i+1)+"    "+s.Bounds.Width+" × "+s.Bounds.Height+"    "+Displays.RefreshLabel(refresh)+"    目标 "+EffectField.Fps(quality,refresh)+" FPS";
+                return "显示器 "+(i+1)+"    "+s.Bounds.Width+" × "+s.Bounds.Height+"    "+Displays.RefreshLabel(refresh)+
+                    (quality==0?"":"    目标 "+EffectField.Fps(quality,refresh)+" FPS");
             }));
             if(preview!=null)preview.DisplayChanged(hz);
         }
         FrameworkElement Performance(){
-            bool high=P.Quality==EffectField.HighRefresh&&P.MotionLevel==0;
-            rateText=UI.T("",12,UI.Blue,true);
-            var top=UI.Columns(-1,0);UI.Place(top,UI.T("性能与色彩",15,UI.White,true));UI.Place(top,rateText,1);
-            var group=new UniformGrid{Columns=5,Margin=new Thickness(-2,11,-2,8)};
-            for(int i=0;i<5;i++){
-                int n=i;
-                var b=Segment(grades[i],(P.MotionLevel==2?0:P.Quality)==i,()=>SetGrade(n));
-                b.Name="FrameGrade"+i;b.Padding=new Thickness(3,0,3,0);
-                b.ToolTip=i==4?"逐屏跟随当前刷新率，最高 240 FPS。负载过高时自动降档，空闲后恢复。":i==0?"关闭桌面与界面动效":grades[i]+"  ·  "+EffectField.Fps(i)+" FPS";
-                group.Children.Add(UI.Margin(b,2,0,2));
-            }
+            var motion=SmallLink("全局动画",()=>OpenSettings(2));
+            motion.Name="OpenGlobalMotion";
+            var top=UI.Columns(-1,0);UI.Place(top,UI.T("性能与色彩",15,UI.White,true));UI.Place(top,motion,1);
+            rateText=UI.T("",12.5,UI.Blue,true);rateText.Name="DisplayTiming";
+            var line=UI.Columns(25,-1,0);
+            UI.Place(line,UI.Glyph(UI.Desktop,15,UI.Blue));UI.Place(line,rateText,1);
+            var note=UI.T(Motion.Full?"后台上限 "+RenderBudget.BackgroundMax+" FPS":"静态预览",12,UI.Soft);
+            note.ToolTip="桌面特效逐屏跟随刷新率，最高 "+EffectField.MaxFps+" FPS。其他应用在前台时自动降载。";
+            UI.Place(line,note,2);
+            var timing=UI.Box(line,null,11,11);
+            timing.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),UI.IsLightPalette?18:38));
             var colors=ColorOptions(P.ParticleColor,new[]{"#98DFFF","#86FFE1","#FFB4D4","#ABBCFF","#FFD18E"},delegate(string c){P.ParticleColor=c;UpdateFx(true);});
             var palette=UI.Columns(45,-1);
             UI.Place(palette,UI.T("色彩",12.5,UI.Ink,true));UI.Place(palette,UI.End(colors),1);
-            var hint=UI.T(high?"最高 240 FPS  ·  后台自动降载":"高刷模式随显示器刷新率自动调整",11.8,UI.Soft);
-            var panel=UI.Col(top,group,hint,UI.Margin(UI.Rule(false),0,10,0,7),
+            var panel=UI.Col(top,UI.Margin(timing,0,10,0,14),
                 Adjust("粒子密度",P.Density,1,100,v=>{P.Density=v;UpdateFx(false);}),
-                UI.Margin(Adjust("移动速度",P.Speed,1,100,v=>{P.Speed=v;UpdateFx(false);}),0,6,0,6),
+                UI.Margin(Adjust("移动速度",P.Speed,1,100,v=>{P.Speed=v;UpdateFx(false);}),0,10,0,10),
                 Adjust("不透明度",P.FxOpacity,0,100,v=>{P.FxOpacity=v;UpdateFx(false);}),
-                UI.Margin(palette,0,9));
+                UI.Margin(palette,0,12));
             return UI.Box(panel,"#192A44",16,16,"#304260");
         }
         void Effects(){
@@ -293,7 +284,7 @@ namespace Xingyu {
                 Stroke=UI.B(color),StrokeThickness=1.45,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
             return UI.Center(path);
         }
-        public void RefreshPreviewDisplay(){UpdateRate();}
+        public void RefreshPreviewDisplay(){UpdateRate();if(refreshIslandScale!=null)refreshIslandScale();}
         public void PowerChanged(){
             if(preview!=null)preview.Refresh();
             if(!IsVisible||ClosingNow)return;

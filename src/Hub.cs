@@ -342,7 +342,7 @@ namespace Xingyu {
                     quality=P.Quality,highRefresh=P.Quality==EffectField.HighRefresh,fxFps=Air==null?0:Air.EffectiveFps,fxDensity=Air==null?0:Air.EffectiveDensity,
                     fxHardware=Air!=null&&Air.Accelerated,fxSubmitted=Air==null?0:Air.SubmittedFps,fxFallback=Air!=null&&Air.Fallback,
                     island=P.IslandEnabled,islandReady=Island!=null,islandVisible=Island!=null&&Island.IsVisible,
-                    islandSuspended=Air!=null&&Air.IslandBlocked,
+                    islandSuspended=Air!=null&&Air.IslandBlocked,islandFrame=Island==null?null:Island.Measurement(),
                     data=Data.Entries.Count,games=Data.Entries.Count(x=>x.Game(P)),desktop=DesktopView.Status(),dock=Dock.Measurement(),
                     watch=Sync.Count,registry=Sync.RegistryCount,alerts=Data.Issues,warning=LastWarning,cache=loadedEntries,dockMs=dockMs,readyMs=startup.ElapsedMilliseconds,protectedIcons=lease.Active
                 }),false);

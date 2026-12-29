@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$Studio)
+param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$Studio, [switch]$Island)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot 'src')
 try {
@@ -11,22 +11,27 @@ $src = @('AudioSpectrum.cs','DockMotion.cs','ReleaseChecker.cs','BootTheme.cs','
 $opt = @('/nologo','/utf8output','/codepage:65001','/platform:x64','/optimize+','/win32icon:Xingyu.ico','/win32manifest:app.manifest','/resource:Theme.xaml,Theme.xaml','/resource:Xingyu.ico,Xingyu.ico','/resource:Mark.png,Mark.png')
 $metadata=Join-Path $env:WINDIR 'System32\WinMetadata'
 $ref+=@("/r:$net\System.Runtime.dll","/r:$net\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Media.winmd","/r:$metadata\Windows.Storage.winmd")
-$src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs')
+$src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs','IslandSeekBar.cs','IslandPalette.cs')
 $src+=@('GpuCanvas.cs','SceneBatch.cs','SceneWorker.cs','SceneArt.cs')
 $opt+='/resource:Scenes.hlsl,Scenes.hlsl'
 New-Item -ItemType Directory -Path '..\build' -Force | Out-Null
 & $csc @opt /target:winexe /out:..\build\XingyuDesk.exe /main:Xingyu.Bootstrap @ref @src
 if ($LASTEXITCODE -ne 0){throw 'Compilation failed.'}
 Get-Item -LiteralPath '..\build\XingyuDesk.exe' | Select-Object Name,Length
-if ($Test -or $Preview -or $Studio) {
+if ($Test -or $Preview -or $Studio -or $Island) {
     $suites = @('Preview','Regression','Showcase','StartupChecks','StoreChecks','EffectChecks','WatcherChecks','ShelfChecks') | ForEach-Object { "..\tests\$_.cs" }
     $suites+='..\tests\IslandChecks.cs'
+    $suites+='..\tests\IslandThemes.cs'
     $suites+='..\tests\StudioChecks.cs'
     & $csc @opt /target:exe /out:..\build\Preview.exe /main:Xingyu.Preview @ref @src @suites
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
-    $mode = if ($Preview) { 'render' } elseif ($Studio -and !$Test) { 'studio-preview' } else { 'test' }
+    $mode = if ($Preview) { 'render' } elseif ($Studio -and !$Test) { 'studio-preview' } elseif ($Island -and !$Test) { 'island-themes' } else { 'test' }
     & '..\build\Preview.exe' $mode
     if ($LASTEXITCODE -ne 0) { throw 'Checks failed.' }
+    if ($Island -and $mode -ne 'island-themes') {
+        & '..\build\Preview.exe' island-themes
+        if ($LASTEXITCODE -ne 0) { throw 'Island preview failed.' }
+    }
 }
 if ($MeasureEffects -or $MeasureRefresh) {
     & $csc @opt /target:exe /out:..\build\FrameBench.exe /main:Xingyu.FrameBench @ref @src ..\tests\FrameBench.cs ..\tests\GpuReadback.cs

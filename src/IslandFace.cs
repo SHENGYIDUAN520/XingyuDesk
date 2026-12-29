@@ -7,18 +7,14 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Skin=Xingyu.IslandPalette;
 
 namespace Xingyu {
     // A single transparent host keeps the top edge and mouse hit area stable during a morph.
     // The same WPF tree is used for the live window and per-monitor layout checks.
     sealed class IslandFace:Grid {
         public const double FullWidth=360,FullHeight=172,SmallHeight=38,TimeWidth=242,SongWidth=274;
-        static readonly Brush White=Ink("#FFF7FAFF"),Soft=Ink("#FFB3BED1"),Mint=Ink("#FF68E7D4"),
-            Lilac=Ink("#FFBAA5FF"),Line=Ink("#26FFFFFF"),Tile=Ink("#10FFFFFF");
         static readonly CultureInfo Chinese=CultureInfo.GetCultureInfo("zh-CN");
-        static SolidColorBrush Ink(string code){
-            var brush=new SolidColorBrush(UI.Parse(code));brush.Freeze();return brush;
-        }
         static TextBlock Text(double size,Brush color,bool strong=false,bool number=false){
             var t=new TextBlock{FontFamily=number?UI.Numbers:UI.Han,Foreground=color,FontSize=size,
                 FontWeight=strong?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis,
@@ -50,40 +46,45 @@ namespace Xingyu {
         readonly Action<IslandCommand> send;
         readonly DispatcherTimer hover=new DispatcherTimer(DispatcherPriority.Background);
         readonly Grid body=new Grid{ClipToBounds=true};
-        readonly Grid seek=UI.Layers(LineBar(222,Line,4));
-        readonly TextBlock live=Label("正在播放",12,Mint,true);
-        readonly TextBlock clock=Text(16,White,true,true),date=Text(13,Soft),bigClock=Text(26,White,true,true);
-        readonly TextBlock cpu=Text(13,White,true,true),ram=Text(13,White,true,true),
-            cpuDetail=Text(17,Mint,true,true),ramDetail=Text(17,Lilac,true,true);
-        readonly Border cpuBar=LineBar(0,Mint,4),ramBar=LineBar(0,Lilac,4);
-        readonly TextBlock shortTitle=Text(13,White,true),shortArtist=Text(11.5,Soft),
-            title=Text(17,White,true),artist=Text(13,Soft),time=Text(11.5,Soft,false,true),total=Text(11.5,Soft,false,true);
-        readonly Border progress=LineBar(0,Mint,4),smallArt=new Border(),largeArt=new Border();
+        readonly Border decoration=new Border{IsHitTestVisible=false};
+        internal readonly IslandSeekBar Seek;
+        readonly TextBlock live=Label("正在播放",12,Skin.Accent,true);
+        readonly TextBlock playerClock=Text(13,Skin.Text,true,true);
+        readonly TextBlock clock=Text(16,Skin.Text,true,true),date=Text(13,Skin.Muted),bigClock=Text(26,Skin.Text,true,true);
+        readonly TextBlock cpu=Text(13,Skin.Text,true,true),ram=Text(13,Skin.Text,true,true),
+            cpuDetail=Text(17,Skin.Accent,true,true),ramDetail=Text(17,Skin.Secondary,true,true);
+        readonly Border cpuBar=LineBar(0,Skin.Accent,4),ramBar=LineBar(0,Skin.Secondary,4);
+        readonly TextBlock shortTitle=Text(13,Skin.Text,true),shortArtist=Text(11.5,Skin.Muted),
+            title=Text(17,Skin.Text,true),artist=Text(13,Skin.Muted),time=Text(11.5,Skin.Muted,false,true),total=Text(11.5,Skin.Muted,false,true);
+        readonly Border smallArt=new Border(),largeArt=new Border();
         readonly ScaleTransform[] waves=new ScaleTransform[5];
         readonly Grid mini,expanded,miniMusic,music;
         internal readonly Border Capsule;
-        internal Button Previous,Pause,Next,Resume;
+        internal Button Previous,Pause,Next,Resume,ShowStatus,ShowMusic;
         Button effects;
         internal bool Expanded{get;private set;}
         internal bool Playing{get{return track!=null&&track.Playing;}}
+        internal bool PlayerVisible{get{return Expanded&&Playing&&!inspectStatus;}}
         internal IslandTrack Track{get{return track;}}
         IslandTrack track;
-        int waveRate;
-        bool disposed;
-        public IslandFace(Action<string> openPage,Action<IslandCommand> mediaAction){
+        int waveRate,expandMode;
+        bool disposed,inspectStatus,pressedBody;
+        double elapsed;
+        public IslandFace(Action<string> openPage,Action<IslandCommand> mediaAction,Action<IslandTrack,long> jump=null){
             open=openPage;send=mediaAction;
+            Seek=new IslandSeekBar(Skin.Rail,Skin.Accent,PreviewTime,jump);
+            Seek.LostMouseCapture+=delegate{if(!Capsule.IsMouseOver)Arm(false);};
             Width=FullWidth;Height=FullHeight;VerticalAlignment=VerticalAlignment.Top;
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Ideal);
-            var surface=new LinearGradientBrush(new GradientStopCollection{
-                new GradientStop(UI.Parse("#FF151C28"),0),new GradientStop(UI.Parse("#FF090C13"),.52),
-                new GradientStop(UI.Parse("#FF171827"),1)},22);
-            Capsule=new Border{Background=surface,BorderThickness=new Thickness(1),BorderBrush=Ink("#465F7898"),
+            Capsule=new Border{Background=Skin.Plate,BorderThickness=new Thickness(1),BorderBrush=Skin.Rim,
                 CornerRadius=new CornerRadius(20),VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Center,
                 Child=body,Cursor=Cursors.Hand};
             Children.Add(Capsule);
+            IsVisibleChanged+=delegate{if(!IsVisible)hover.Stop();AnimateWaves();};
             var clip=new RectangleGeometry{RadiusX=19,RadiusY=19};
             body.Clip=clip;
             body.SizeChanged+=delegate{clip.Rect=new Rect(body.RenderSize);};
+            body.Children.Add(decoration);
             mini=SmallStatus();expanded=LargeStatus();miniMusic=SmallMusic();music=LargeMusic();
             foreach(var part in new[]{mini,expanded,miniMusic,music}){
                 part.HorizontalAlignment=HorizontalAlignment.Center;part.VerticalAlignment=VerticalAlignment.Top;
@@ -91,68 +92,94 @@ namespace Xingyu {
             }
             Capsule.MouseEnter+=delegate{Arm(true);};
             Capsule.MouseLeave+=delegate{Arm(false);};
+            Capsule.PreviewMouseLeftButtonDown+=delegate{pressedBody=false;hover.Stop();};
+            Capsule.MouseLeftButtonDown+=delegate{pressedBody=true;};
             Capsule.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
-                e.Handled=true;Expand(!Expanded);
+                if(pressedBody){e.Handled=true;pressedBody=false;Expand(!Expanded);}
             };
-            hover.Tick+=delegate{hover.Stop();Expand(Capsule.IsMouseOver);};
+            hover.Tick+=delegate{
+                hover.Stop();
+                if(Seek.Dragging)return;
+                bool inside=Capsule.IsMouseOver;
+                if(!inside||expandMode!=2&&Mouse.LeftButton!=MouseButtonState.Pressed)Expand(inside);
+            };
             UpdateTrack(null);LayoutFace(false);
+        }
+        internal static int HoverDelay(int mode){return mode==2?0:mode==1?650:235;}
+        internal void SetExpandMode(int mode){
+            if(expandMode==mode)return;
+            expandMode=mode;Arm(Capsule.IsMouseOver);
         }
         void Arm(bool inside){
             hover.Stop();
-            if(disposed||Expanded==inside)return;
-            hover.Interval=TimeSpan.FromMilliseconds(inside?235:410);hover.Start();
+            if(!inside)pressedBody=false;
+            if(disposed||Expanded==inside||Seek.Dragging)return;
+            int delay=inside?HoverDelay(expandMode):410;
+            if(delay==0)return;
+            hover.Interval=TimeSpan.FromMilliseconds(delay);hover.Start();
         }
         void Visit(string page){Expand(false);if(open!=null)open(page);}
         Button Settings(){
-            return ActionButton(Glyph(UI.Settings,16,Soft),"打开设置",delegate{Visit("设置");},32,32,Tile);
+            return ActionButton(Glyph(UI.Settings,16,Skin.Muted),"灵动岛设置",delegate{Visit("灵动岛");},32,32,Skin.Tile);
+        }
+        void SwitchPanel(bool status){
+            if(disposed||!Playing||!Expanded||Seek.Dragging||inspectStatus==status)return;
+            inspectStatus=status;LayoutFace(true);
         }
         static Grid StatusPart(string name,TextBlock value,Brush brush){
             var row=UI.Columns(10,0,0);
             UI.Place(row,Dot(brush,6));
-            UI.Place(row,UI.Margin(Label(name,11,Soft),3,0,4),1);
+            UI.Place(row,UI.Margin(Label(name,11,Skin.Muted),3,0,4),1);
             UI.Place(row,value,2);return row;
         }
         Grid SmallStatus(){
             var row=UI.Columns(54,16,78,76);
             row.Width=224;row.Height=SmallHeight-2;
             UI.Place(row,UI.Center(clock));
-            UI.Place(row,UI.Center(UI.Size(Pill(null,Line,1),1,14)),1);
-            UI.Place(row,UI.Center(StatusPart("CPU",cpu,Mint)),2);
-            UI.Place(row,UI.Center(StatusPart("内存",ram,Lilac)),3);
+            UI.Place(row,UI.Center(UI.Size(Pill(null,Skin.Rail,1),1,14)),1);
+            UI.Place(row,UI.Center(StatusPart("CPU",cpu,Skin.Accent)),2);
+            UI.Place(row,UI.Center(StatusPart("内存",ram,Skin.Secondary)),3);
             return row;
         }
-        static Border Metric(string name,TextBlock value,Border bar,Brush color){
+        static Border Metric(string name,TextBlock value,Border bar,Brush color,Brush surface){
             var inner=UI.Rows(28,12);
-            UI.Place(inner,UI.Layers(UI.Row(UI.Margin(Dot(color,7),0,0,7),Label(name,12,Soft,true)),UI.End(value)));
-            UI.Place(inner,UI.Layers(LineBar(134,Line,4),bar),0,1);
-            return UI.Size(Pill(UI.Margin(inner,12,5,12,5),Tile,13),158,50);
+            UI.Place(inner,UI.Layers(UI.Row(UI.Margin(Dot(color,7),0,0,7),Label(name,12,Skin.Muted,true)),UI.End(value)));
+            UI.Place(inner,UI.Layers(LineBar(134,Skin.Rail,4),bar),0,1);
+            var panel=UI.Size(Pill(UI.Margin(inner,11,4,11,4),surface,13),158,50);
+            panel.BorderBrush=Skin.TileEdge;panel.BorderThickness=new Thickness(1);
+            return panel;
         }
         Grid LargeStatus(){
             var panel=UI.Rows(42,62,44);panel.Width=326;panel.Height=148;panel.Margin=new Thickness(0,10,0,0);
-            UI.Place(panel,UI.Layers(UI.Row(bigClock,UI.Margin(date,12,5)),UI.End(Settings())));
-            UI.Place(panel,UI.Layers(UI.Row(Metric("CPU",cpuDetail,cpuBar,Mint)),
-                UI.End(Metric("内存",ramDetail,ramBar,Lilac))),0,1);
+            ShowMusic=ActionButton(UI.Row(UI.Margin(Glyph("\uE8D6",14,Skin.Accent),0,0,5),Label("播放",12,Skin.Text)),
+                "返回播放面板",delegate{SwitchPanel(false);},68,32,Skin.Tile);
+            var header=UI.Columns(0,-1,0);
+            UI.Place(header,bigClock);UI.Place(header,UI.Margin(date,10,4,4),1);
+            UI.Place(header,UI.Row(UI.Margin(ShowMusic,0,0,6),Settings()),2);
+            UI.Place(panel,header);
+            UI.Place(panel,UI.Layers(UI.Row(Metric("CPU",cpuDetail,cpuBar,Skin.Accent,Skin.CpuTile)),
+                UI.End(Metric("内存",ramDetail,ramBar,Skin.Secondary,Skin.RamTile))),0,1);
             var actions=UI.Columns(-1,8,-1,8,100);
-            UI.Place(actions,ActionButton(UI.Row(UI.Margin(Glyph(UI.Apps,14,Mint),0,0,6),Label("应用库",12,White)),"打开应用库",delegate{Visit("首页");},104,32,Tile));
-            UI.Place(actions,ActionButton(UI.Row(UI.Margin(Glyph(UI.Game,14,Lilac),0,0,6),Label("游戏库",12,White)),"打开游戏库",delegate{Visit("游戏库");},104,32,Tile),2);
-            Resume=ActionButton(UI.Row(UI.Margin(Glyph(UI.Launch,13,Mint),0,0,6),Label("继续播放",12,White)),"继续播放",delegate{Do(IslandCommand.Play);},100,32,Tile);
+            UI.Place(actions,ActionButton(UI.Row(UI.Margin(Glyph(UI.Apps,14,Skin.Accent),0,0,6),Label("应用库",12,Skin.Text)),"打开应用库",delegate{Visit("首页");},104,32,Skin.Tile));
+            UI.Place(actions,ActionButton(UI.Row(UI.Margin(Glyph(UI.Game,14,Skin.Secondary),0,0,6),Label("游戏库",12,Skin.Text)),"打开游戏库",delegate{Visit("游戏库");},104,32,Skin.Tile),2);
+            Resume=ActionButton(UI.Row(UI.Margin(Glyph(UI.Launch,13,Skin.Accent),0,0,6),Label("继续播放",12,Skin.Text)),"继续播放",delegate{Do(IslandCommand.Play);},100,32,Skin.Tile);
             UI.Place(actions,Resume,4);
-            effects=ActionButton(UI.Row(UI.Margin(Glyph("\uE790",13,Mint),0,0,6),Label("特效",12,White)),"特效中心",delegate{Visit("特效中心");},100,32,Tile);
+            effects=ActionButton(UI.Row(UI.Margin(Glyph("\uE790",13,Skin.Accent),0,0,6),Label("特效",12,Skin.Text)),"特效中心",delegate{Visit("特效中心");},100,32,Skin.Tile);
             UI.Place(actions,effects,4);
             UI.Place(panel,actions,0,2);
             return panel;
         }
         static Border Art(Border box,double size){
             UI.Size(box,size,size);box.CornerRadius=new CornerRadius(size*.27);
-            box.Background=new LinearGradientBrush(UI.Parse("#276865"),UI.Parse("#57468D"),50);
-            box.Child=Glyph("\uE8D6",size*.48,White);
+            box.Background=Skin.Cover;
+            box.Child=Glyph("\uE8D6",size*.48,Skin.OnCover);
             return box;
         }
         StackPanel Wave(){
             var bars=UI.Row();
             var heights=new[]{7,14,19,12,8};
             for(int i=0;i<waves.Length;i++){
-                var bar=UI.Size(Pill(null,i<3?Mint:Lilac,1.6),3,heights[i]);
+                var bar=UI.Size(Pill(null,i<3?Skin.Accent:Skin.Secondary,1.6),3,heights[i]);
                 bar.RenderTransformOrigin=new Point(.5,.5);bar.RenderTransform=waves[i]=new ScaleTransform(1,1);
                 bars.Children.Add(UI.Margin(bar,1,0,1));
             }
@@ -171,20 +198,21 @@ namespace Xingyu {
         }
         Grid LargeMusic(){
             var panel=UI.Rows(62,38,46);panel.Width=320;panel.Margin=new Thickness(0,12,0,0);panel.Height=146;
-            var header=UI.Columns(68,-1,38);
+            var header=UI.Columns(60,-1,112);
             UI.Place(header,UI.Center(Art(largeArt,56)));
             UI.Place(header,UI.Margin(new StackPanel{Children={title,UI.Margin(artist,0,4)},VerticalAlignment=VerticalAlignment.Center},8,0,10),1);
-            UI.Place(header,UI.End(Settings()),2);UI.Place(panel,header);
-            var timing=UI.Columns(49,-1,49);
+            ShowStatus=ActionButton(UI.Row(UI.Margin(Glyph(UI.Clock,13,Skin.Accent),0,0,5),playerClock),
+                "查看时钟与系统状态",delegate{SwitchPanel(true);},74,32,Skin.Tile);
+            UI.Place(header,UI.End(UI.Row(ShowStatus,UI.Margin(Settings(),6))),2);UI.Place(panel,header);
+            var timing=UI.Columns(52,-1,52);
             time.TextAlignment=TextAlignment.Left;total.TextAlignment=TextAlignment.Right;
             UI.Place(timing,time);
-            seek.Children.Add(progress);
-            UI.Place(timing,seek,1);
+            UI.Place(timing,Seek,1);
             UI.Place(timing,UI.Center(live),1);
             UI.Place(timing,total,2);UI.Place(panel,timing,0,1);
-            Previous=ActionButton(Glyph("\uE892",18,White),"上一首",delegate{Do(IslandCommand.Previous);},46,38,Tile);
-            Pause=ActionButton(Glyph("\uE769",18,Ink("#0B2324")),"暂停",delegate{Do(IslandCommand.Pause);},62,40,Mint);
-            Next=ActionButton(Glyph("\uE893",18,White),"下一首",delegate{Do(IslandCommand.Next);},46,38,Tile);
+            Previous=ActionButton(Glyph("\uE892",18,Skin.Text),"上一首",delegate{Do(IslandCommand.Previous);},46,38,Skin.Tile);
+            Pause=ActionButton(Glyph("\uE769",18,Skin.OnAccent),"暂停",delegate{Do(IslandCommand.Pause);},62,40,Skin.Button);
+            Next=ActionButton(Glyph("\uE893",18,Skin.Text),"下一首",delegate{Do(IslandCommand.Next);},46,38,Skin.Tile);
             UI.Place(panel,UI.Center(UI.Row(Previous,UI.Margin(Pause,20,0,20),Next)),0,2);
             return panel;
         }
@@ -197,25 +225,32 @@ namespace Xingyu {
             int n=(int)seconds;
             return (n>=3600?(n/3600)+":"+(n%3600/60).ToString("00"):(n/60).ToString())+":"+(n%60).ToString("00");
         }
+        void PreviewTime(double? value){
+            time.Text=track!=null&&track.HasDuration?Stamp(value??elapsed):"";
+            time.Foreground=value.HasValue?Skin.Accent:Skin.Muted;
+        }
         public void UpdateStatus(DateTimeOffset now,int cpuPercent,int memoryPercent){
-            clock.Text=now.ToString("HH:mm",CultureInfo.InvariantCulture);
+            clock.Text=playerClock.Text=now.ToString("HH:mm",CultureInfo.InvariantCulture);
             bigClock.Text=now.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
             date.Text=now.ToString("M月d日  ddd",Chinese);
             cpu.Text=cpuDetail.Text=Percent(cpuPercent);ram.Text=ramDetail.Text=Percent(memoryPercent);
             cpuBar.Width=134*Math.Max(0,Math.Min(100,cpuPercent))/100.0;
             ramBar.Width=134*Math.Max(0,Math.Min(100,memoryPercent))/100.0;
             if(!Playing)return;
-            double elapsed=track.Elapsed(now);
-            bool known=track.Duration>0&&track.Duration<360000;
-            seek.Visibility=known?Visibility.Visible:Visibility.Collapsed;
+            elapsed=track.Elapsed(now);
+            bool known=track.HasDuration;
+            Seek.Visibility=known?Visibility.Visible:Visibility.Collapsed;
             live.Visibility=known?Visibility.Collapsed:Visibility.Visible;
-            time.Text=known?Stamp(elapsed):"";total.Text=known?Stamp(track.Duration):clock.Text;
-            progress.Width=known?222*elapsed/track.Duration:0;
+            PreviewTime(Seek.Preview);total.Text=known?Stamp(track.Duration):"";
+            Seek.SetPosition(elapsed,PlayerVisible&&track.Updated!=default(DateTimeOffset)&&track.Updated<=now&&
+                track.Rate>0&&track.Rate<=32?track.Rate:0);
         }
         public void UpdateTrack(IslandTrack value){
             bool wasPlaying=Playing;
             var oldCover=track==null?null:track.Cover;
             track=value;
+            if(!Playing)inspectStatus=false;
+            ShowMusic.Visibility=Playing?Visibility.Visible:Visibility.Collapsed;
             if(Playing){
                 title.Text=shortTitle.Text=String.IsNullOrEmpty(track.Title)?"正在播放":track.Title;
                 artist.Text=String.IsNullOrEmpty(track.Artist)?"媒体播放":track.Artist;
@@ -223,6 +258,8 @@ namespace Xingyu {
             }else{
                 title.Text=shortTitle.Text=artist.Text=shortArtist.Text="";
             }
+            title.ToolTip=title.Text.Length>0?title.Text:null;
+            artist.ToolTip=artist.Text.Length>0?artist.Text:null;
             var cover=Playing?track.Cover:null;
             if(oldCover!=cover){
                 foreach(var art in new[]{smallArt,largeArt}){
@@ -237,6 +274,7 @@ namespace Xingyu {
             if(wasPlaying!=Playing)LayoutFace(true);
         }
         public void SetBusy(bool busy){
+            Seek.Bind(track,busy);
             Previous.IsEnabled=!busy&&Playing&&track.CanPrevious;
             Next.IsEnabled=!busy&&Playing&&track.CanNext;
             Pause.IsEnabled=!busy&&Playing&&track.CanPause;
@@ -244,6 +282,7 @@ namespace Xingyu {
         }
         internal void Expand(bool value,bool animate=true){
             hover.Stop();if(Expanded==value||disposed)return;
+            if(!value){inspectStatus=false;Seek.Cancel();hover.Stop();}
             Expanded=value;LayoutFace(animate);
         }
         void Resize(DependencyProperty key,double value,bool animate){
@@ -256,13 +295,18 @@ namespace Xingyu {
             }
         }
         void LayoutFace(bool animate){
-            var show=Playing?(Expanded?music:miniMusic):(Expanded?expanded:mini);
+            decoration.Background=Expanded?Skin.ExpandedArt:Skin.CompactArt;
+            var show=Expanded?(PlayerVisible?music:expanded):(Playing?miniMusic:mini);
             foreach(var view in new[]{mini,expanded,miniMusic,music})
                 view.Visibility=view==show?Visibility.Visible:Visibility.Collapsed;
             Resize(WidthProperty,Expanded?FullWidth:Playing?SongWidth:TimeWidth,animate);
             Resize(HeightProperty,Expanded?FullHeight:SmallHeight,animate);
             show.BeginAnimation(OpacityProperty,null);
-            if(animate&&Motion.Enabled)show.BeginAnimation(OpacityProperty,Motion.Tween(.1,1,210));
+            if(animate&&Motion.Enabled){
+                var fade=Motion.Tween(.1,1,210);
+                if(Motion.Quality==EffectField.HighRefresh)Motion.Pace(fade,Motion.RateFor(this));
+                show.BeginAnimation(OpacityProperty,fade);
+            }
             AnimateWaves();
         }
         public void AnimateWaves(){
@@ -278,7 +322,7 @@ namespace Xingyu {
             }
         }
         public void Stop(){
-            disposed=true;hover.Stop();UpdateTrack(null);AnimateWaves();
+            disposed=true;hover.Stop();Seek.Cancel();UpdateTrack(null);AnimateWaves();
         }
     }
 }

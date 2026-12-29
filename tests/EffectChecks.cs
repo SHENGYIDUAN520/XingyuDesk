@@ -43,7 +43,18 @@ namespace Xingyu {
                 Check(!pulse.Running&&!Until(()=>ticks!=before,95),"ignore stale high refresh callbacks after switching modes and stopping");
             }finally{pulse.Stop();}
             var p=new Prefs{Quality=high,EffectsEnabled=true};
-            Check(new Prefs().Quality==2&&Files.Validate(p.Clone()).Quality==high&&Files.Validate(new Prefs{Quality=999}).Quality!=high,"preserve high refresh only by explicit selection");
+            Check(new Prefs().Quality==high&&!new Prefs().EffectsEnabled&&Files.Validate(p.Clone()).Quality==high,
+                "automatic high refresh by default without opting into desktop overlays");
+            foreach(int grade in new[]{1,2,3,4})foreach(int level in new[]{0,1,2}){
+                var old=Files.Validate(new Prefs{Quality=grade,MotionLevel=level,Theme=1,IslandEnabled=true,FxOpacity=46,EffectsEnabled=true});
+                Check(old.Quality==high&&old.MotionLevel==level&&old.Theme==1&&old.IslandEnabled&&old.FxOpacity==46&&old.EffectsEnabled,
+                    "migrate legacy grade "+grade+" preserving global motion level "+level+" and other preferences");
+            }
+            foreach(int grade in new[]{0,-1,999}){
+                var off=Files.Validate(new Prefs{Quality=grade,MotionLevel=0,EffectsEnabled=true,AudioBars=true});
+                Check(off.MotionLevel==2&&off.Quality==0&&!Atmosphere.Allowed(off,false,false,true)&&!AudioStrip.Allowed(off,false,false,true),
+                    "disabled or invalid legacy grade "+grade+" cannot enable animation");
+            }
             Check(Atmosphere.Allowed(p,false,false,true)&&!Atmosphere.Allowed(p,false,true,true)&&
                 !Atmosphere.Allowed(p,true,false,true)&&!Atmosphere.Allowed(p,false,false,false),"high refresh keeps desktop surface, power and fullscreen guards");
             var a=new EffectField(p,false,0);var b=new EffectField(p,false,0);
@@ -57,10 +68,10 @@ namespace Xingyu {
                 UI.ApplyLook(h.P);
                 var w=new Library(h);h.Window=w;
                 var root=(FrameworkElement)w.Content;w.Content=null;
-                w.Navigate("特效中心");w.GradeForTest(high);
+                w.Navigate("特效中心");
                 Paint(root,w.Width,w.Height);
                 Check(w.Fits&&h.P.Quality==high&&!h.P.EffectsEnabled,"high refresh fits the effects page without enabling desktop overlays");
-                w.GradeForTest(2);w.EndTest();
+                w.EndTest();
             }
         }
     }

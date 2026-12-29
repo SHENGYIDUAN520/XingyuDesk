@@ -14,6 +14,24 @@ using Status=Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlay
 namespace Xingyu {
     enum IslandCommand { Previous, Pause, Play, Next }
 
+    // UI times are relative to the item. Windows expects absolute 100 ns ticks, and a
+    // player may expose only a subrange of its timeline for seeking.
+    struct IslandRange {
+        public readonly long Start,End,First,Last;
+        public IslandRange(long start,long end,long min,long max){
+            Start=start;End=end;First=Math.Max(start,min);Last=Math.Min(end,max);
+        }
+        public bool Valid{get{return First<Last&&(decimal)End-Start<360000m*TimeSpan.TicksPerSecond;}}
+        public double Seconds(long ticks){return (double)((decimal)ticks-Start)/TimeSpan.TicksPerSecond;}
+        public bool Target(double seconds,out long ticks){
+            ticks=0;
+            if(!Valid||Double.IsNaN(seconds)||Double.IsInfinity(seconds))return false;
+            double value=Math.Max(Seconds(First),Math.Min(Seconds(Last),seconds));
+            ticks=Math.Max(First,Math.Min(Last,Start+(long)Math.Round(value*TimeSpan.TicksPerSecond)));
+            return true;
+        }
+    }
+
     // Only this snapshot crosses to the UI. Nothing about the player goes to preferences,
     // the launch report, or the catalog. An action always belongs to its original session.
     sealed class IslandTrack {
@@ -23,6 +41,14 @@ namespace Xingyu {
         public double Position,Duration,Rate=1;
         public DateTimeOffset Updated;
         public Func<IslandCommand,Task<bool>> Send;
+        public Func<long,Task<bool>> Seek;
+        public IslandRange Range;
+        public object Item=new object();
+        public bool HasDuration{get{return Duration>0&&Duration<360000;}}
+        public bool CanSeek{get{return Playing&&HasDuration&&Range.Valid&&Seek!=null;}}
+        public bool SameItem(IslandTrack other){
+            return other!=null&&ReferenceEquals(Item,other.Item)&&Range.Start==other.Range.Start&&Range.End==other.Range.End;
+        }
         public bool Allows(IslandCommand command){
             switch(command){
                 case IslandCommand.Previous:return Playing&&CanPrevious;
@@ -33,7 +59,7 @@ namespace Xingyu {
             }
         }
         public double Elapsed(DateTimeOffset now){
-            if(!(Duration>0)||Double.IsInfinity(Duration)||Double.IsNaN(Position))return 0;
+            if(!HasDuration||Double.IsInfinity(Position)||Double.IsNaN(Position))return 0;
             double value=Position;
             if(Playing&&Updated!=default(DateTimeOffset)&&Rate>0&&Rate<=32)
                 value+=Math.Max(0,(now-Updated).TotalSeconds)*Rate;
@@ -125,9 +151,25 @@ namespace Xingyu {
             }catch{}
             return false;
         }
+        static IslandRange Bounds(GlobalSystemMediaTransportControlsSessionTimelineProperties timeline){
+            return new IslandRange(timeline.StartTime.Ticks,timeline.EndTime.Ticks,
+                timeline.MinSeekTime.Ticks,timeline.MaxSeekTime.Ticks);
+        }
+        async Task<bool> SeekTo(Session target,int version,IslandRange original,long ticks){
+            try{
+                if(version!=Volatile.Read(ref revision))return false;
+                var info=target.GetPlaybackInfo();
+                if(info.PlaybackStatus!=Status.Playing||!info.Controls.IsPlaybackPositionEnabled)return false;
+                var fresh=Bounds(target.GetTimelineProperties());
+                if(!fresh.Valid||original.Start!=fresh.Start||original.End!=fresh.End||
+                    ticks<fresh.First||ticks>fresh.Last||version!=Volatile.Read(ref revision))return false;
+                return await Result(target.TryChangePlaybackPositionAsync(ticks)).ConfigureAwait(false);
+            }catch{return false;}
+        }
         void Changed(Session sender,MediaPropertiesChangedEventArgs args){Interlocked.Increment(ref revision);}
         void Watch(Session session){
             if(cached==session)return;
+            Interlocked.Increment(ref revision);
             if(cached!=null)try{cached.MediaPropertiesChanged-=Changed;}catch{}
             cached=session;details=null;
             if(cached!=null)try{cached.MediaPropertiesChanged+=Changed;}catch{}
@@ -164,13 +206,18 @@ namespace Xingyu {
                     CanPrevious=controls.IsPreviousEnabled,CanNext=controls.IsNextEnabled,
                     Send=command=>Control(selected,command)};
                 if(!playing)return track;
+                int version=Volatile.Read(ref revision);
                 try{
                     var timeline=selected.GetTimelineProperties();
                     track.Duration=(timeline.EndTime-timeline.StartTime).TotalSeconds;
                     track.Position=(timeline.Position-timeline.StartTime).TotalSeconds;
                     track.Rate=info.PlaybackRate??1;track.Updated=timeline.LastUpdatedTime;
+                    if(controls.IsPlaybackPositionEnabled&&track.HasDuration){
+                        var range=Bounds(timeline);
+                        track.Range=range;
+                        track.Seek=ticks=>SeekTo(selected,version,range,ticks);
+                    }
                 }catch{}
-                int version=Volatile.Read(ref revision);
                 if(details==null||version!=loaded||DateTime.UtcNow>=expires){
                     var next=new IslandTrack();
                     try{
@@ -180,10 +227,14 @@ namespace Xingyu {
                         if(next.Artist=="")next.Artist=IslandTrack.Clean(meta.AlbumArtist);
                         next.Cover=await Thumbnail(meta.Thumbnail).ConfigureAwait(false);
                     }catch{}
+                    // Periodic artwork refreshes must not interrupt a drag on the same song.
+                    if(details!=null&&version==loaded&&details.Title==next.Title&&details.Artist==next.Artist)
+                        next.Item=details.Item;
                     details=next;loaded=version;
                     expires=DateTime.UtcNow.AddSeconds(next.Title==""?4:20);
                 }
-                track.Title=details.Title;track.Artist=details.Artist;track.Cover=details.Cover;
+                track.Item=details.Item;track.Title=details.Title;track.Artist=details.Artist;track.Cover=details.Cover;
+                if(version!=Volatile.Read(ref revision))track.Seek=null;
                 return track;
             }catch{Clear();throw;}
         }

@@ -198,6 +198,7 @@ namespace Xingyu {
                 if(args.Contains("clock-probe")){UI.Start();ClockProbe();app.Shutdown();return 0;}
                 if(args.Contains("studio-checks")){UI.Start();StudioChecks();app.Shutdown();return 0;}
                 if(args.Contains("island-probe")){UI.Start();IslandNativeChecks();app.Shutdown();return 0;}
+                if(args.Contains("island-themes")){UI.Start();render=true;Directory.CreateDirectory(target);IslandGallery();app.Shutdown();return 0;}
                 if(args.Contains("island-preview")){UI.Start();render=true;Directory.CreateDirectory(target);IslandChecks();app.Shutdown();return 0;}
                 UI.Start();if(args.Contains("launch-cue-probe")){LaunchCueProbe();app.Shutdown();return 0;}if(args.Contains("theme-preview")){ThemePreview();app.Shutdown();return 0;} if(args.Contains("global-motion-probe")){GlobalMotionProbe();app.Shutdown();return 0;} if(args.Contains("menu-target")){MenuTarget();return 0;} if(args.Contains("menu-cross-probe")){MenuCrossProbe();app.Shutdown();return 0;} if(args.Contains("menu-probe")){MenuProbe();app.Shutdown();return 0;} Check(!((Style)app.TryFindResource(typeof(ContextMenu))).Setters.OfType<Setter>().First(s=>s.Property==ContextMenu.StaysOpenProperty).Value.Equals(true),"context menu outside click style");Inspect();Console.WriteLine("Original suite: "+tests+" passed.");More();
                 Console.WriteLine("Passed "+tests+" checks.");app.Shutdown();return 0;

@@ -27,19 +27,19 @@ namespace Xingyu {
             switchState[hint]=value;
             return b;
         }
-        Grid SettingRow(string code,string title,string note,FrameworkElement right){
+        Grid SettingRow(string code,string title,string note,FrameworkElement right,TextBlock liveNote=null){
             var row=UI.Columns(40,-1,0);
             var icon=UI.Size(UI.Box(UI.Center(UI.Glyph(code,16,UI.Blue)),null,10),32,32);
             icon.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),UI.IsLightPalette?21:47));
             UI.Place(row,UI.Center(icon));
             var detail=UI.Col(UI.T(title,14,UI.White,true));
-            if(!String.IsNullOrWhiteSpace(note)){
-                var info=UI.T(note,12,UI.Soft);info.ToolTip=note;
+            if(liveNote!=null||!String.IsNullOrWhiteSpace(note)){
+                var info=liveNote??UI.T(note,12,UI.Soft);info.ToolTip=note;
                 detail.Children.Add(UI.Margin(info,0,4));
             }
             detail.VerticalAlignment=VerticalAlignment.Center;UI.Place(row,UI.Margin(detail,9,0,12),1);
             if(right!=null)UI.Place(row,UI.End(right),2);
-            row.Height=String.IsNullOrWhiteSpace(note)?50:60;row.Margin=new Thickness(12,0,18,0);
+            row.Height=liveNote==null&&String.IsNullOrWhiteSpace(note)?50:60;row.Margin=new Thickness(12,0,18,0);
             return row;
         }
         Border GroupPanel(params UIElement[] rows) {
@@ -236,34 +236,101 @@ namespace Xingyu {
                 SettingRow(UI.Info,"当前版本","星屿桌面 "+Files.Version+"  ·  仅提示可用更新，手动下载安装",UI.Tag("Windows x64",UI.Blue)),
                 row));
         }
+        Action refreshIslandScale;
+        Grid IslandScaleSetting(Panel examples){
+            var note=UI.T("",12,UI.Soft);note.Name="IslandDimensions";
+            var slider=new Slider{Name="IslandScaleSlider",Minimum=IslandSize.Min,Maximum=IslandSize.Max,
+                TickFrequency=5,SmallChange=5,LargeChange=10,Width=169,Height=26,
+                IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,Cursor=Cursors.Hand};
+            System.Windows.Automation.AutomationProperties.SetName(slider,"灵动岛大小（百分比）");
+            var value=UI.Num("",12.5,UI.Blue,true);value.Width=52;value.TextAlignment=TextAlignment.Right;
+            var label=UI.T("",12.5,UI.Blue,true);
+            bool syncing=false;
+            var save=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
+            save.Tick+=delegate{save.Stop();hub.Save();};
+            Action<int> apply=delegate(int choice){
+                if(syncing||P.IslandScale==choice)return;
+                P.IslandScale=choice;
+                if(hub.Island!=null)hub.Island.Reposition();
+                if(refreshIslandScale!=null)refreshIslandScale();
+                save.Stop();save.Start();
+            };
+            var automatic=UI.Btn(UI.Center(label),()=>apply(0),"根据屏幕分辨率和 Windows 缩放自动调整");
+            automatic.Name="IslandScaleAuto";automatic.Width=82;automatic.Height=30;
+            refreshIslandScale=delegate{
+                var screen=Displays.ScreenFor(P.Display,false);
+                double dpi=Displays.Scale(screen);
+                int percent=IslandSize.Percent(screen.Bounds,dpi,P.IslandScale);
+                var bounds=IslandSize.Bounds(screen.Bounds,screen.WorkingArea,dpi,P.IslandSide,P.IslandScale);
+                syncing=true;slider.Value=percent;syncing=false;value.Text=percent+"%";
+                bool auto=P.IslandScale==0;
+                label.Text=auto?"自动":"恢复自动";
+                automatic.BorderBrush=UI.B(auto?UI.Blue:"#304260");
+                automatic.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),auto?(UI.IsLightPalette?24:56):0));
+                note.Text=(auto?"跟随屏幕":"手动大小")+"   ·   展开 "+bounds.Width+" × "+bounds.Height+" 像素";
+                // Both examples share one reference scale so their relative sizes match the desktop.
+                foreach(Viewbox box in examples.Children)box.Width=400d*percent/IslandSize.Max;
+            };
+            slider.ValueChanged+=delegate{apply((int)Math.Round(slider.Value));};
+            refreshIslandScale();
+            return SettingRow("\uE740","灵动岛大小","拖动可调整整个灵动岛。100% 保留原始大小，自动模式会计入系统缩放。",
+                UI.Row(UI.Margin(automatic,0,0,16),slider,value),note);
+        }
         void IslandSettings(){
-            var stage=UI.Layers(new SceneArt(0));
-            stage.Height=204;
+            var shade=UI.Parse(P.Theme==2?"#387AB8AC":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
+            var veil=new Border{CornerRadius=new CornerRadius(16),Background=UI.Paint(shade)};
+            var stage=UI.Layers(new Horizon(),veil);
+            stage.Height=202;stage.ClipToBounds=true;
             var examples=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,IsHitTestVisible=false};
             for(int i=0;i<2;i++){
-                var face=new IslandFace(null,null){IsHitTestVisible=false,Focusable=false};
-                if(i==1)face.UpdateTrack(new IslandTrack{Title="晚风经过海岸",Artist="星屿电台",Playing=true,CanNext=true,CanPause=true,CanPrevious=true,Duration=240,Position=98});
+                var face=new IslandFace(null,null){IsHitTestVisible=false,Focusable=false,
+                    RenderTransform=new TranslateTransform(),Name=i==0?"IslandExampleClock":"IslandExamplePlayer"};
+                if(i==1)face.UpdateTrack(new IslandTrack{Title="晚风经过海岸",Artist="星屿电台",Playing=true,
+                    CanNext=true,CanPause=true,CanPrevious=true,Duration=240,Position=98,
+                    Range=new IslandRange(0,240*TimeSpan.TicksPerSecond,0,240*TimeSpan.TicksPerSecond)});
                 KeyboardNavigation.SetTabNavigation(face,KeyboardNavigationMode.None);
                 face.Expand(true,false);face.UpdateStatus(new DateTimeOffset(2026,8,12,20,36,0,TimeSpan.FromHours(8)),14,47);
-                face.Unloaded+=delegate{face.Stop();};face.Margin=new Thickness(0,17,0,0);
-                examples.Children.Add(face);
+                face.Unloaded+=delegate{face.Stop();};
+                examples.Children.Add(new Viewbox{Child=face,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,
+                    VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false});
             }
             stage.Children.Add(examples);content.Children.Add(stage);
-            Section("灵动岛",UI.T("上方为时钟与播放模式示例",12,UI.Soft),14,8);
+            bool expanded=true;
+            var text=UI.T("预览收起",12.5,UI.Blue);
+            var preview=UI.Btn(UI.Center(UI.Row(UI.Margin(UI.G(UI.Eye,14,UI.Blue),0,0,6),text)),delegate{
+                expanded=!expanded;text.Text=expanded?"预览收起":"预览展开";
+                foreach(Viewbox box in examples.Children){
+                    var face=(IslandFace)box.Child;
+                    face.Expand(expanded);
+                    Motion.Move((TranslateTransform)face.RenderTransform,TranslateTransform.YProperty,
+                        expanded?0:67,200,false,Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):0);
+                }
+            },"切换灵动岛示例的收起和展开状态");
+            preview.Name="IslandExampleToggle";preview.Width=92;preview.Height=28;
+            var look=SmallLink("当前主题 · "+UI.Themes[P.Theme],()=>OpenSettings(1));
+            look.Name="IslandThemeLink";
+            Section("灵动岛",UI.Row(preview,UI.Margin(UI.Size(UI.Rule(true,"#293C59"),1,15),7,0,7),look),8,6);
             var toggle=Switch(P.IslandEnabled,"显示灵动岛",hub.ToggleIsland);
             toggle.Name="IslandSwitch";
-            var side=UI.Row();
+            var side=UI.Row();var expand=UI.Row();
             var labels=new[]{"居中","左侧","右侧"};
+            var methods=new[]{"悬停","延迟悬停","仅单击"};
             for(int i=0;i<labels.Length;i++){
                 int pick=i;
                 side.Children.Add(Filter(labels[i],P.IslandSide==i,delegate{P.IslandSide=pick;hub.Changed(null);}));
+                var choice=Filter(methods[i],P.IslandExpandMode==i,delegate{P.IslandExpandMode=pick;hub.Changed(null);});
+                choice.Name="IslandExpand"+pick;
+                expand.Children.Add(choice);
             }
-            content.Children.Add(GroupPanel(
-                SettingRow(UI.Clock,"显示灵动岛","时间、CPU 与内存 · 悬停展开，右键暂隐 10 秒，全屏自动隐藏",toggle),
-                SettingRow("\uE8D6","智能切换媒体","播放时显示曲名、封面和控制键，暂停时回到时钟",
+            var rows=new Grid[]{
+                SettingRow(UI.Clock,"显示灵动岛","显示时间、CPU 与内存。右键暂隐 10 秒，全屏自动隐藏",toggle),
+                IslandScaleSetting(examples),
+                SettingRow("\uE8D6","智能切换媒体","点时间查看系统状态，拖动带圆点的进度条可跳转",
                     Switch(P.IslandMedia,"智能切换媒体",delegate{P.IslandMedia=!P.IslandMedia;hub.Changed(null); })),
-                SettingRow(UI.Desktop,"顶部位置","跟随启动栏所选的显示器",side)));
-            content.Children.Add(UI.Margin(UI.T("播放信息由 Windows 媒体会话提供。可用的封面与控制按钮取决于播放器。",12,UI.Soft),2,13));
+                SettingRow("\uE7C9","展开方式","延迟悬停需停留 0.65 秒。移出后自动收起",expand),
+                SettingRow(UI.Desktop,"顶部位置","跟随启动栏所选的显示器",side)};
+            foreach(var row in rows)row.Height=52;
+            content.Children.Add(GroupPanel(rows));
         }
         static readonly string[] SettingTitles={"常用设置","主题外观","启动与动效","灵动岛","应用管理","关于与维护"};
         static readonly string[] SettingIcons={UI.Settings,"\uE790",UI.Launch,UI.Clock,UI.Apps,UI.Info};
@@ -303,7 +370,6 @@ namespace Xingyu {
             return b;
         }
         void CommonSettings(){
-            string grade=grades[P.MotionLevel==2?0:P.Quality];
             var pair=UI.Columns(-1,12,-1);
             var themeArt=new Swatch{Scheme=P.Theme,Height=83};
             UI.Place(pair,ShortcutCard(themeArt,"当前主题",UI.Themes[P.Theme],P.RandomThemeOnLogin?"每次登录随机切换":"自定义配色与玻璃质感",()=>OpenSettings(1)));
@@ -311,8 +377,9 @@ namespace Xingyu {
             var overlay=UI.Box(refreshBadge,null,8,5);overlay.Background=UI.Paint(UI.Parse("#A70B1635"));
             UpdateRate();
             var rateCard=UI.Layers(new SceneArt(1,true){Height=83},UI.Center(overlay));
-            string refresh=P.Quality==EffectField.HighRefresh&&P.MotionLevel==0?"逐屏适配，最高 240 FPS":P.Quality>0&&P.MotionLevel==0?"桌面目标 "+EffectField.Fps(P.Quality)+" FPS":"已暂停桌面动效";
-            UI.Place(pair,ShortcutCard(rateCard,"特效中心",grade+"模式",refresh,()=>Navigate("特效中心")),2);
+            string mode=P.Quality==0||P.MotionLevel==2?"动画已关闭":P.MotionLevel==1?"轻柔动画":"自动高刷";
+            string refresh=P.Quality>0&&P.MotionLevel==0?"跟随屏幕，最高 "+EffectField.MaxFps+" FPS":"已暂停桌面动效";
+            UI.Place(pair,ShortcutCard(rateCard,"特效中心",mode,refresh,()=>Navigate("特效中心")),2);
             content.Children.Add(pair);
             Section("系统与启动",null,13,6);
             var hide=Switch(P.HideOnLaunch,"启动应用后自动收起",delegate{P.HideOnLaunch=!P.HideOnLaunch;hub.Save();Rebuild(true);});

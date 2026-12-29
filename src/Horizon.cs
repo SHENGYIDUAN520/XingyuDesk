@@ -109,12 +109,13 @@ namespace Xingyu {
         }
     }
     // A separate transparent layer moves only a few small shapes. The landscape remains retained.
-    sealed class SkyLife:Grid {
+    sealed partial class SkyLife:Grid {
         readonly Canvas sky=new Canvas{Width=850,Height=152,IsHitTestVisible=false};
         readonly bool games;
         int motionRate;
         Window owner;
         public bool Active {get;private set;}
+        internal static bool AnimatedTheme{get{return UI.IsGlass||UI.Theme==2;}}
         public SkyLife(bool games=false){
             this.games=games;
             Children.Add(new Horizon{Games=games});
@@ -139,7 +140,7 @@ namespace Xingyu {
             if(Active){Stop();Refresh();}
         }
         void Refresh(){
-            if(UI.IsGlass&&IsVisible&&Motion.Full&&UI.Look.Has(Fx.Sky)&&UI.Look.Strength(Fx.Sky)>0&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized)Begin();
+            if(AnimatedTheme&&IsVisible&&Motion.Full&&UI.Look.Has(Fx.Sky)&&UI.Look.Strength(Fx.Sky)>0&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized)Begin();
             else Stop();
         }
         void Stop(){
@@ -180,8 +181,35 @@ namespace Xingyu {
             movement.BeginAnimation(TranslateTransform.XProperty,Pass(seconds,offset,0,0,1.4,-188,seconds,-188));
             movement.BeginAnimation(TranslateTransform.YProperty,Pass(seconds,offset,0,0,1.4,64,seconds,64));
         }
+        void JadeLights(){
+            double ratio=ActualWidth>0&&ActualHeight>0?850*ActualHeight/(152*ActualWidth):games?.77:.98;
+            double x=850*.79,y=152*.51;
+            int i=0;
+            foreach(var point in new[]{new Point(-78,-39),new Point(-50,-30),new Point(-26,-47),
+                new Point(20,-35),new Point(48,-54),new Point(77,-32)}){
+                double size=10+2*(i%2);
+                var drop=UI.Size(new Border{Background=UI.Glow("#D4FFFFFF")},size*ratio,size);
+                Put(drop,x+(point.X-size/2)*ratio,y+point.Y-size/2);
+                drop.BeginAnimation(OpacityProperty,Drift(.08,.82,1.55+i*.19,i*.8));i++;
+            }
+            var light=UI.Size(new Border{Background=UI.Glow("#D6FFFFFF")},14*ratio,14);
+            var shift=new TranslateTransform();light.RenderTransform=shift;
+            Put(light,x-7*ratio,y-38);
+            var tx=new DoubleAnimationUsingKeyFrames();var ty=new DoubleAnimationUsingKeyFrames();
+            foreach(var point in new[]{new[]{0d,0d,0d},new[]{1.5d,-4d*ratio,28d},new[]{4d,-4d*ratio,28d},new[]{7d,0d,0d}}){
+                var key=KeyTime.FromTimeSpan(TimeSpan.FromSeconds(point[0]));
+                tx.KeyFrames.Add(new LinearDoubleKeyFrame(point[1],key));ty.KeyFrames.Add(new LinearDoubleKeyFrame(point[2],key));
+            }
+            foreach(var a in new[]{tx,ty}){
+                a.Duration=TimeSpan.FromSeconds(7);a.RepeatBehavior=RepeatBehavior.Forever;
+                Timeline.SetDesiredFrameRate(a,motionRate>0?motionRate:30);
+            }
+            shift.BeginAnimation(TranslateTransform.XProperty,tx);shift.BeginAnimation(TranslateTransform.YProperty,ty);
+            light.BeginAnimation(OpacityProperty,Pass(7,0,0,0,.25,.8,1.5,0,7,0));
+        }
         void Begin(){
             if(Active)return;Active=true;sky.Opacity=UI.Look.Strength(Fx.Sky)/100.0;
+            if(UI.Theme==2){JadeLights();return;}
             var random=new Random(704);
             for(int i=0;i<14;i++){
                 double x=334+random.NextDouble()*495,y=8+random.NextDouble()*56;

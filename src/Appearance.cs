@@ -8,8 +8,8 @@ using System.Windows.Shapes;
 
 namespace Xingyu {
     static partial class UI {
-        public static readonly string[] Themes={"绯月华章","樱雾绮梦","曜金黑曜","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打"};
-        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","鎏金黑漆","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷"};
+        public static readonly string[] Themes={"绯月华章","樱雾绮梦","青瓷听雨","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打"};
+        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","碧玉雨纹","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷"};
         public static readonly string[] Levels={"完整","轻柔","关闭"};
         public static int Theme {get;private set;}
         static readonly Dictionary<string,LinearGradientBrush> gradients=new Dictionary<string,LinearGradientBrush>();
@@ -18,16 +18,15 @@ namespace Xingyu {
             Color c=(Color)ColorConverter.ConvertFromString(value);
             if(theme==3)return Crystal(value,c);
             if(theme==1&&theme==Theme)return PetalTint(value,c);
-            if((theme==0||theme>=4)&&theme==Theme)return LightThemeTint(value,c,theme);
+            if(theme==Theme)return LightThemeTint(value,c,theme);
             Color tinted=c;
             if(c.B>c.G&&c.B>c.R&&c.B-c.R>=6){
                 double r=c.R,g=c.G,b=c.B;
                 if(theme==1)tinted=Color.FromArgb(c.A,(byte)(r*.53+b*.47),(byte)(g*.71+r*.29),(byte)(b*.97+r*.03));
-                else if(theme==2){double l=.2126*r+.7152*g+.0722*b;tinted=Color.FromArgb(c.A,(byte)Math.Min(255,l*1.12+5),(byte)Math.Min(255,l*.98+2),(byte)Math.Min(255,l*.79+4));}
                 else {double l=.2126*r+.7152*g+.0722*b;var hue=NightBase(theme,3);
                     tinted=Color.FromArgb(c.A,(byte)Math.Min(255,l*.87+hue.R*.13),(byte)Math.Min(255,l*.87+hue.G*.13),(byte)Math.Min(255,l*.87+hue.B*.13));}
             }
-            return theme==Theme?NightGlass(value,tinted,theme):tinted;
+            return tinted;
         }
         public static void ApplyLook(Prefs p){
             if(p.Theme<0||p.Theme>=Themes.Length)p.Theme=0;
@@ -56,6 +55,7 @@ namespace Xingyu {
                 for(int i=0;i<2;i++)b.GradientStops[i].Color=Tint(keys[i],Theme);
             }
             Frost.UpdateLayers();
+            IslandPalette.Apply();
         }
         public static RadialGradientBrush Glow(string color){
             var c=B(color).Color;
@@ -93,7 +93,8 @@ namespace Xingyu {
     sealed partial class Library {
         void ChangeAppearance(int theme,int motion){
             if(P.Theme==theme&&P.MotionLevel==motion&&(P.Quality!=0||motion==2))return;
-            if(motion<2&&P.Quality==0)P.Quality=2;
+            if(motion<2&&P.Quality==0)P.Quality=EffectField.HighRefresh;
+            if(motion!=0)hub.StopLaunchCue();
             bool colors=P.Theme!=theme;
             P.Theme=theme;P.MotionLevel=motion;
             UI.ApplyLook(P);
@@ -173,10 +174,10 @@ namespace Xingyu {
             var buttons=UI.Row();
             for(int i=0;i<UI.Levels.Length;i++){
                 int level=i;var option=Filter(UI.Levels[i],(P.Quality==0?2:P.MotionLevel)==i,()=>ChangeAppearance(P.Theme,level));
-                option.Margin=new Thickness(8,0,0,0);buttons.Children.Add(option);
+                option.Name="GlobalMotion"+i;option.Margin=new Thickness(8,0,0,0);buttons.Children.Add(option);
             }
             string note=!SystemParameters.ClientAreaAnimation?"Windows 已关闭动画，当前使用静态界面":
-                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，星空和湖面在前台缓缓流动":
+                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，晶透星光与青瓷雨纹在前台流动":
                 P.MotionLevel==1?"保留短暂淡入淡出，停止位移、放大和场景循环":"立即切换页面，保留按钮高亮与键盘焦点";
             Button profile=null;
             profile=UI.LabelBtn(UI.Down,Motion.Profiles[Motion.NormalizeProfile(P.GlobalMotionStyle)],delegate{
@@ -193,7 +194,9 @@ namespace Xingyu {
                 SettingRow(UI.Star,"全局动画",note,buttons),
                 SettingRow(UI.Apps,"窗口过渡","打开、收起、退出和弹窗时播放",UI.Row(profile,UI.Margin(UI.LabelBtn(UI.Launch,"预览",delegate{Motion.WindowIn(shell);}),9))),
                 SettingRow(UI.Clock,"动画速度","数值越高，窗口过渡与启动动画越快",RangeControl("全局动画速度",P.GlobalMotionSpeed,60,160,v=>{P.GlobalMotionSpeed=v;UI.ApplyLook(P);QueueLook();},"%"))));
-            content.Children.Add(UI.Margin(UI.End(SmallLink("前往特效中心调整刷新率",()=>Navigate("特效中心"))),0,6));
+            var effects=SmallLink("前往特效中心",()=>Navigate("特效中心"));
+            effects.Name="OpenEffects";
+            content.Children.Add(UI.Margin(UI.End(effects),0,6));
         }
     }
 }

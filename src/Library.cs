@@ -140,7 +140,7 @@ namespace Xingyu {
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;Collapse();}};
             trimAfterHide.Tick+=delegate{
                 trimAfterHide.Stop();if(IsVisible||ask)return;
-                ReleaseRows();ClearIndex();content.Children.Clear();preview=null;skyBanner=null;rateText=refreshBadge=effectStatus=null;clockText=dateText=searchCount=null;
+                ReleaseRows();ClearIndex();content.Children.Clear();preview=null;skyBanner=null;refreshIslandScale=null;rateText=refreshBadge=effectStatus=null;clockText=dateText=searchCount=null;
                 Icons.Retain(hub.Pins,true);
             };
             IsVisibleChanged+=delegate{
@@ -235,6 +235,7 @@ namespace Xingyu {
             }));
         }
         public void Navigate(string key){
+            if(key=="灵动岛"){settingsTab=3;key="设置";}
             silent=true;query.Text="";silent=false;
             if(key=="游戏库")gameFilter="全部";
             if(key=="安装清单")packFilter="全部";
@@ -247,7 +248,7 @@ namespace Xingyu {
             transition=!keep&&!Finding&&!hub.Demo&&Motion.Enabled;
             Motion.ResetTransition(content);
             content.Opacity=1;
-            clockText=null;dateText=null;preview=null;skyBanner=null;rateText=refreshBadge=effectStatus=null;
+            clockText=null;dateText=null;preview=null;skyBanner=null;refreshIslandScale=null;rateText=refreshBadge=effectStatus=null;
             debounce.Stop();scroller.IsHitTestVisible=true;
             ReleaseRows();resultsOpen=false;searchCount=null;
             BuildSide();content.Children.Clear();

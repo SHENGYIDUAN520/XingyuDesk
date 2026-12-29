@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>星屿桌面 1.2.5 · 离线使用指南</title>
+<style>
+:root{--ink:#112b51;--blue:#2354c0;--muted:#435c7b;--rule:#d9e4f5;--page:#eff5fc;--sheet:#fff;--chip:#ebf2ff;--wash:#d7e7ff}
+@media(prefers-color-scheme:dark){:root{--ink:#ecf3ff;--blue:#a3c8ff;--muted:#b2c7e5;--rule:#34435c;--page:#0c1629;--sheet:#172339;--chip:#243550;--wash:#203657}}
+*{box-sizing:border-box}html{scroll-padding-top:18px}body{font:16px/1.8 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;margin:0;color:var(--ink);background:radial-gradient(ellipse 68% 44rem at 20% 0,var(--wash),transparent),var(--page);overflow-wrap:anywhere}
+main,header,footer{width:min(1130px,94%);margin:0 auto}header{display:flex;gap:18px;align-items:center;padding:42px 0 30px}header img{flex:none;border-radius:17px;box-shadow:0 8px 22px #0d3b7624}
+h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(24px,4vw,34px);line-height:1.35;letter-spacing:.04em}small,figcaption,footer{color:var(--muted);font-size:13px}
+main{display:grid;grid-template-columns:200px minmax(0,1fr);gap:22px;align-items:start}article{min-width:0}
+nav,section{border:1px solid var(--rule);background:var(--sheet);border-radius:22px;box-shadow:0 9px 28px #21559609}
+nav{padding:17px 10px;position:sticky;top:18px}a{color:var(--blue);text-underline-offset:4px}
+nav a{display:block;text-decoration:none;padding:8px 13px;border-radius:10px;font-size:14.5px;font-weight:600}
+nav a:hover,nav a:focus,summary:hover{background:var(--chip)}nav b,h2 b{font:600 .85em "Segoe UI",sans-serif;color:var(--blue);margin-right:14px}
+section{padding:clamp(19px,3.8vw,40px);margin-bottom:21px}section:target{border-color:var(--blue)}
+h2{font-size:clamp(21px,3vw,25px);line-height:1.45;margin-bottom:16px}h3{font-size:17px;margin:22px 0 6px}
+p+p,p+figure,figure+p{margin-top:14px}strong{color:var(--blue)}ol,ul{padding-left:1.5em}li+li{margin-top:9px}li::marker{color:var(--blue);font-weight:700}
+figure img,details img{display:block;width:100%;height:auto;border-radius:13px;margin:18px auto 0}figcaption{margin-top:8px;text-align:center}
+aside,details{border-radius:14px;background:var(--chip);padding:14px 18px;margin-top:14px}
+aside{border-left:4px solid var(--blue)}summary{color:var(--blue);cursor:pointer;font-weight:600}details p{margin-top:10px}
+code,kbd{font: .91em/1.6 Consolas,"Microsoft YaHei",monospace;background:var(--chip);border-radius:6px;padding:2px 6px}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 6px;text-align:left;border-bottom:1px solid var(--rule)}th{color:var(--blue)}td:first-child{width:33%}
+footer{padding:6px 6px 42px;text-align:center}.quiet{color:var(--muted);font-size:14px}
+@media(max-width:760px){header{padding:26px 5px 19px;gap:12px}header img{width:52px;height:52px}main{display:block}nav{position:static;display:grid;grid-template-columns:1fr 1fr;margin-bottom:16px;padding:8px}nav a{padding:7px;font-size:14px}nav b{margin-right:8px}td,th{font-size:14px}body{font-size:15px}}
+@media(prefers-reduced-motion:reduce){img[src$=".gif"]{display:none}}
+@media print{body{background:white;color:black}main{display:block}nav,footer{display:none}section{box-shadow:none;border:0;padding:12px}h2,h3{break-after:avoid}figure,table,details{break-inside:avoid}}
+</style>
+</head>
+<body id="top">
+<header><img src="../src/Mark.png" width="66" height="66" alt=""><div><h1>星屿桌面</h1><small>1.2.5 灵动岛主题版　·　Windows x64　·　离线使用指南</small></div></header>
+<main>
+<nav aria-label="指南目录">
+<a href="#start"><b>01</b>开始使用</a><a href="#effects"><b>02</b>特效与高刷</a>
+<a href="#launch"><b>03</b>启动动画</a><a href="#dock"><b>04</b>管理启动栏</a>
+<a href="#island"><b>05</b>灵动岛</a><a href="#apps"><b>06</b>应用与游戏</a>
+<a href="#settings"><b>07</b>主题与设置</a><a href="#restore"><b>08</b>升级与恢复</a>
+<a href="#help"><b>09</b>常见问题</a>
+</nav>
+<article>
+<section id="start">
+<h2><b>01</b>开始使用</h2>
+<p>支持 Windows 10 1809 及以上版本和 Windows 11 x64，需要 .NET Framework 4.8。正常使用无需管理员权限。</p>
+<ol>
+<li>将压缩包完整解压到准备长期存放的位置。<!--signature--></li>
+<li>双击 <strong>星屿桌面-1.2.5.exe</strong>。首次启动会自动整理应用和游戏，以后先显示缓存，再后台同步。</li>
+<li>按 <kbd>Ctrl + Alt + 空格</kbd> 打开应用库。搜索程序，右键选择固定到启动栏。托盘图标也能打开应用库和设置。</li>
+</ol>
+<figure><img src="home.png" alt="应用库首页"><figcaption>本指南以示例应用、曲目和指标演示功能。</figcaption></figure>
+<aside>升级旧版本前，请先阅读<a href="#restore">升级与恢复</a>。保留原有程序路径和文件名，可以沿用快捷方式和登录任务。</aside>
+</section>
+<section id="effects">
+<h2><b>02</b>特效与高刷</h2>
+<p>在左侧打开<strong>特效中心</strong>，在「性能与色彩」选「高刷」。如果只需要启动栏和启动动画跟随刷新率，保持「应用到桌面」关闭即可。</p>
+<figure><img src="effects.png" alt="预览场景、图层和高刷选项"><figcaption>预览区右上角可以暂停。预览插画不会替换桌面壁纸。</figcaption></figure>
+<h3>试一组自己喜欢的效果</h3>
+<ol>
+<li>从六个场景中选择一个。想回到上一个组合时点「撤销场景」。最多保留最近 12 次选择，鼠标和界面开关保持原状。</li>
+<li>在「环境」和「天气与鼠标」里叠加图层，分别调整强度。打开光粒拖尾，或开启涟漪后在预览区单击。全局滑块控制密度、速度和不透明度。</li>
+<li>打开「应用到桌面」后回到桌面查看。打开应用时，窗口会覆盖桌面层，其他程序仍能正常接收鼠标输入。关掉「应用到桌面」保留当前组合。</li>
+</ol>
+<figure><img src="scenes.gif" alt="六组动态场景"><figcaption>动图仅演示样式，实际帧率以运行环境为准。</figcaption></figure>
+<h3>如何判断刷新率</h3>
+<p>在「设置 → 常用设置」查看窗口所在屏幕的刷新率。将鼠标停在特效中心的帧率文字上可查看各屏幕的目标。程序读取 Windows 当前显示模式，不会主动改变刷新率。</p>
+<table><thead><tr><th>使用场景</th><th>渲染策略</th></tr></thead><tbody>
+<tr><td>高刷桌面</td><td>逐屏跟随，144 Hz、240 Hz 分别以每秒 144、240 帧为目标，最高 240。无法读取刷新率时按 60 处理。</td></tr>
+<tr><td>其他程序在前台</td><td>桌面特效上限降到每秒 30 帧。应用库失去焦点时暂停持续预览。</td></tr>
+<tr><td>负载持续偏高</td><td>先减少粒子，再降低帧率，稳定后逐级恢复。多屏或高分辨率下会缩小特效缓冲区，保留原有偏好。</td></tr>
+<tr><td>兼容渲染</td><td>显卡路径不可用时切换到兼容模式，桌面上限为每秒 60 帧，实际值取决于总像素数。</td></tr>
+<tr><td>节能、均衡、华丽</td><td>桌面分别以每秒 15、24、36 帧为上限。新用户默认均衡。</td></tr>
+</tbody></table>
+<aside>「预览绘制」显示预览区的绘制次数。显示器刷新率、目标帧率与实际呈现帧率可能不同。全屏、锁屏、休眠、系统节能时桌面动效暂停。</aside>
+</section>
+<section id="launch">
+<h2><b>03</b>启动动画</h2>
+<p>进入「设置 → 启动与动效」，开启「应用启动动画」，将「全局动画」设为「完整」。悬停查看单款效果，单击固定。打开「随机轮换」后，每轮六种样式，相邻两次不会重复。</p>
+<figure><img src="launch.gif" alt="六款启动特效从图标周围展开的示例"></figure>
+<p>拖动「启动动画大小」在 80% 到 150% 之间调整，点「播放预览」查看指针附近的实际效果。启动应用时，程序先提交打开请求，再显示图标动效。动画会避让屏幕边缘并自动关闭。</p>
+<details><summary>查看启动动画设置</summary><img src="launch.png" alt="六款启动动画和过渡选项"></details>
+<p>「窗口过渡」可选择八种风格或随机。动画速度可在 60% 至 160% 之间调节，数值越大，播放越快。选「轻柔」保留简短过渡，选「关闭」停止动效。系统禁用动画时也会暂停。</p>
+</section>
+<section id="dock">
+<h2><b>04</b>管理启动栏</h2>
+<p>右键启动栏，或从「设置 → 常用设置」打开「管理启动栏」。按 <kbd>Win + D</kbd> 回到桌面时，启动栏保持可见。普通窗口可正常覆盖它。</p>
+<figure><img src="dock.gif" alt="启动栏图标随鼠标悬停起伏"></figure>
+<h3>外观与交互</h3>
+<p>选择显示器、图标大小、底部间距和文字标签。图标放大与上浮会根据玻璃栏的空间自动收敛。极光涟漪、星光爆发、樱花飘舞和惊喜轮换只在栏内触发，也可直接关闭。</p>
+<h3>音频律动</h3>
+<p>先对比晶透、镜像和彩虹的模拟频谱，再选择喜欢的样式。可调高度、宽度、灵敏度和循环变色。开启后用 48 个频段显示系统播放声音，静音自动隐藏。全屏、锁屏和节能时暂停。</p>
+<p class="quiet">律动条只在本机内存中分析默认播放设备的声音，不使用麦克风，不保存录音。预览图使用模拟数据，无需播放声音。</p>
+<details><summary>查看音频律动设置</summary><img src="audio.png" alt="三个频谱样式与调节滑块"></details>
+<h3>固定与排序</h3>
+<p>可固定最多 12 个入口，使用箭头调整编号。移除固定只会移除快捷入口，原程序和文件不会删除。</p>
+</section>
+<section id="island">
+<h2><b>05</b>灵动岛</h2>
+<p>在「设置 → 灵动岛」打开显示开关。灵动岛跟随启动栏所在的显示器，可选顶部居中、左侧或右侧。选择悬停、延迟悬停（0.65 秒）或仅单击展开，移开自动收起。右键暂时隐藏 10 秒，全屏、锁屏或休眠时自动隐藏。</p>
+<p>在「主题外观」切换主题，时钟、波形、播放按钮和进度条会一起换色。展开灵动岛点齿轮可直接回到设置。用「预览收起」和「预览展开」对比大小，点「当前主题」进入主题选择。</p>
+<figure><img src="island.png" alt="灵动岛时间、系统状态和媒体播放示例"></figure>
+<details><summary>对照八套主题的收起和展开效果</summary><img src="island-themes.png" alt="八套灵动岛主题的时钟和播放状态"></details>
+<p>空闲时显示时间、CPU 和内存使用率。播放时优先显示音乐和可用的控制键，暂停后回到时钟，可展开继续播放。封面、时长和按钮取决于播放器向 Windows 媒体会话提供的信息。关闭智能切换后仍能看到时钟与系统状态。</p>
+<ul>
+<li>音乐播放时，点面板右上角的时间可查看系统状态，点「播放」返回。切换面板不影响播放。</li>
+<li>进度条带圆点时可单击或拖动。拖动时查看左侧目标时间，松手后跳转。拖动期间切换曲目或隐藏灵动岛会取消跳转。</li>
+<li>播放器未提供跳转范围时只能查看进度。直播等没有明确时长的内容会显示「正在播放」。</li>
+</ul>
+</section>
+<section id="apps">
+<h2><b>06</b>应用与游戏</h2>
+<table><thead><tr><th>按键</th><th>用途</th></tr></thead><tbody>
+<tr><td>Ctrl + Alt + 空格</td><td>打开或收起应用库。冲突时改用 Ctrl + Alt + X，实际按键见常用设置。</td></tr>
+<tr><td>Ctrl + K 或 Ctrl + F</td><td>搜索软件、游戏或拼音首字母。</td></tr>
+<tr><td>方向键和 Enter</td><td>选择并启动搜索结果。</td></tr>
+<tr><td>Esc 或 Alt + ←</td><td>Esc 清空搜索或收起窗口，Alt + ← 返回首页。</td></tr>
+<tr><td>F5</td><td>立即校验应用与游戏。</td></tr></tbody></table>
+<h3>查找遗漏的入口</h3>
+<p>先确认安装完成，按 F5。仍未出现时，通过顶部加号添加 EXE、快捷方式或游戏目录。在「设置 → 应用管理 → 扫描目录」可以重新选择已移动的程序。取消收录保留磁盘文件。</p>
+<details><summary>查看游戏库和平台筛选</summary><img src="games.png" alt="游戏库与平台筛选"></details>
+<p>日常同步合并目录和安装记录变化，每 20 分钟完整校验。商店查询异常时沿用上次成功的列表。注册表监听失效后单独重试。部分游戏仍依赖平台客户端。</p>
+<p>右键可收藏、改名或调整分类。自动同步保留手动选择，需要时可选「恢复自动分类」。误隐藏的入口可以从「应用管理 → 隐藏的应用」恢复。安装清单支持按软件名、版本或发布者搜索。</p>
+</section>
+<section id="settings">
+<h2><b>07</b>主题与设置</h2>
+<p>「常用设置」可以切换快捷键、应用启动后是否收起应用库，以及启动栏和清爽模式。开启清爽模式会隐藏原桌面图标，保留壁纸和文件。启动栏的眼睛按钮可以切换图标显示。</p>
+<figure><img src="settings.png" alt="常用设置与六个分页入口"></figure>
+<h3>优先启动</h3>
+<p>「登录时启动」可选关闭、普通启动或优先启动。普通启动使用启动文件夹。优先启动通过当前用户的登录任务立即触发，主程序保持 High 高优先级。实际登录顺序由 Windows 决定。新用户默认不添加启动项。</p>
+<h3>八款主题</h3>
+<p>进入「主题外观」选择主题，调节强调色、透明度和柔光。每款主题独立保存，恢复默认只影响当前主题。登录时随机切换可按需开启。柔光只影响界面内的光晕。</p>
+<p>新版「曜金黑曜」在首页、游戏库、启动栏和灵动岛使用石墨色与金色星轨。可通过特效中心的「星空动效」调整星光强度，或用轻柔模式停止循环动画。</p>
+<figure><img src="gold-home.png" alt="曜金黑曜的星环首页与应用卡片"></figure>
+<details><summary>查看八款主题</summary><img src="appearance.png" alt="八款主题和当前主题的外观调节"></details>
+</section>
+<section id="restore">
+<h2><b>08</b>升级与恢复</h2>
+<p>在「设置 → 关于与维护」手动检查新版本或关闭自动检查。默认每天最多自动查询一次 GitHub 公开正式版，程序不会自动下载安装。</p>
+<ol>
+<li>先打开「本机数据」目录，再通过托盘菜单正常退出星屿桌面。这样会恢复本次改变的桌面图标状态，保留自启、分类、收藏和清爽模式偏好。</li>
+<li>备份原程序与 <code>%LOCALAPPDATA%\XingyuDesk</code>。在 <a href="https://github.com/SHENGYIDUAN520/XingyuDesk/releases/latest">GitHub 正式版页面</a>下载 ZIP 和 SHA-256 文件。用 PowerShell 的 <code>Get-FileHash</code> 核对 ZIP 及解压后 EXE 的校验值。</li>
+<li>在原位置替换程序并保留原文件名，重新启动。如果需要移动位置，先关闭原自启，在新位置重新启用。</li>
+</ol>
+<aside>准备停用时，选择「恢复原桌面并停用自启」。如果原桌面图标本来就隐藏，程序会保留原状态。需要手动恢复时右键 Windows 桌面，选择「查看 → 显示桌面图标」。</aside>
+</section>
+<section id="help">
+<h2><b>09</b>常见问题</h2>
+<details open><summary>为什么高刷模式只显示 60 Hz？</summary><p>先检查 Windows「系统 → 显示 → 高级显示」中这块屏幕当前的刷新率。把应用库移到另一块屏幕时，设置页显示的数值也会改变。若提示「兼容渲染」，可以在更新显卡驱动或重新连接屏幕后关闭再打开桌面特效。</p></details>
+<details><summary>开启了特效，桌面仍然没有变化。</summary><p>选「完整」动画和非关闭档位，开启「应用到桌面」，至少选择一个环境或天气效果，确认强度和不透明度大于零，再退出全屏和节能模式。只有点击特效时需要在桌面空白处单击。</p></details>
+<details><summary>为什么会出现两个同名进程？</summary><p>修改桌面图标显示状态时会启动一个辅助进程。主程序异常中断时，它会尝试还原原状态。正常退出时保护也会结束。</p></details>
+<details><summary>登录时没有自动出现。</summary><p>确认 EXE 仍在原位置，检查 Windows「设置 → 应用 → 启动」。优先启动可在任务计划程序库核对以 XingyuDesk.Logon. 开头的当前用户任务，或在星屿中关闭再打开「登录时启动」。</p></details>
+<details><summary>偏好和日志在哪里？</summary><p>在「关于与维护」打开「本机数据」。<code>preferences.json</code> 保存偏好，<code>library.json</code> 保存缓存。本机配置、运行报告和日志可能含文件路径，请勿公开上传。</p></details>
+</section>
+</article>
+</main>
+<footer>星屿桌面 1.2.5　·　<a href="#top">返回顶部</a></footer>
+</body>
+</html>

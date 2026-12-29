@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.2.4.0")]
-[assembly: AssemblyFileVersion("1.2.4.0")]
+[assembly: AssemblyVersion("1.2.8.0")]
+[assembly: AssemblyFileVersion("1.2.8.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -56,12 +56,12 @@ namespace Xingyu {
         public string Accent="";
     }
     public class Prefs {
-        // Crystal keeps its original fields; the dark themes each own their glass settings.
+        // Crystal keeps its original fields. Other themes each own their glass settings.
         public Dictionary<string,ThemeMaterial> ThemeMaterials=new Dictionary<string,ThemeMaterial>();
         public int ThemeDesignRevision;
         public int Schema=3;
         // Missing fields in old settings deserialize to the classic night theme and full motion.
-        public int Theme=0, MotionLevel=0, GlassOpacity=82, Blur=24, Quality=2;
+        public int Theme=0, MotionLevel=0, GlassOpacity=82, Blur=24, Quality=EffectField.HighRefresh;
         public int GlobalMotionStyle=1, GlobalMotionSpeed=100;
         public bool AppLaunchAnimation=true;
         public int AppLaunchStyle=3,AppLaunchScale=100;
@@ -83,7 +83,7 @@ namespace Xingyu {
         public bool PinsSet=false, Dock=true, AutoSync=true, HideOnLaunch=true, CleanDesktop=false, HotKey=true, StartedClean=false;
         public bool DockLabels=true, AudioBars=false, AudioCycle=true;
         public bool IslandEnabled=false, IslandMedia=true;
-        public int IslandSide=0;
+        public int IslandSide=0, IslandExpandMode=0, IslandScale=0;
         public bool AutoUpdateCheck=true, UpdateCheckFailed=false;
         public long UpdateAttemptUtc,UpdateCheckedUtc;
         public string UpdateLatestVersion="",UpdateNotifiedVersion="";
@@ -121,7 +121,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.2.4";
+        public const string Brand="星屿桌面", Version="1.2.8";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

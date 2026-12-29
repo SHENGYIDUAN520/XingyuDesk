@@ -33,6 +33,30 @@ namespace Xingyu {
         }
     }
 
+    static class IslandSize {
+        // Manual values are relative to Windows scaling. Zero keeps the monitor-aware default.
+        internal const int Min=100,Max=150;
+        internal static int Normalize(int percent){return percent>=Min&&percent<=Max?percent:0;}
+        internal static int Percent(Area screen,double dpi,int choice){
+            if(Normalize(choice)!=0)return choice;
+            // Physical screen bounds stay constant when the taskbar moves or auto-hides.
+            // Include Windows' own magnification in the target rather than applying it twice.
+            int edge=Math.Min(screen.Width,screen.Height);
+            int target=edge>=2160?150:edge>=1440?125:100;
+            return Math.Max(Min,(int)Math.Round(target/Math.Max(1,dpi)));
+        }
+        internal static Area Bounds(Area screen,Area work,double dpi,int side,int choice){
+            double zoom=dpi*Percent(screen,dpi,choice)/100d;
+            double fit=Math.Min(zoom,Math.Min(work.Width/IslandFace.FullWidth,work.Height/IslandFace.FullHeight));
+            int w=Math.Max(1,(int)Math.Round(IslandFace.FullWidth*fit));
+            int h=Math.Max(1,(int)Math.Round(IslandFace.FullHeight*fit));
+            // Changing only the size must not move the top or side anchor.
+            int inset=Math.Min((work.Width-w)/2,(int)Math.Round(24*dpi));
+            int x=side==1?work.Left+inset:side==2?work.Right-w-inset:work.Left+(work.Width-w)/2;
+            return new Area(x,Math.Min(work.Top+(int)Math.Round(8*dpi),work.Bottom-h),w,h);
+        }
+    }
+
     sealed class IslandWindow:Window {
         readonly Hub hub;
         readonly DispatcherTimer tick=new DispatcherTimer(DispatcherPriority.Background);
@@ -53,7 +77,7 @@ namespace Xingyu {
             ResizeMode=ResizeMode.NoResize;WindowStyle=WindowStyle.None;
             AllowsTransparency=true;Background=Brushes.Transparent;
             WindowStartupLocation=WindowStartupLocation.Manual;
-            Face=new IslandFace(page=>{if(!hub.Ending)hub.Show(page);},Command);
+            Face=new IslandFace(page=>{if(!hub.Ending)hub.Show(page);},Command,Seek);
             // Temporarily uncover a browser tab or title-bar control under the capsule.
             Face.Capsule.MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs args){
                 args.Handled=true;Uncover();
@@ -62,7 +86,7 @@ namespace Xingyu {
                 reveal.Stop();
                 if(!hub.Ending)SetOccluded((hub.Air!=null&&hub.Air.IslandBlocked)||Displays.Fullscreen());
             };
-            Content=new Viewbox{Child=Face,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.DownOnly,
+            Content=new Viewbox{Child=Face,Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both,
                 HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
             tick.Interval=TimeSpan.FromSeconds(1);
             tick.Tick+=delegate{Refresh();};
@@ -73,6 +97,7 @@ namespace Xingyu {
                 HwndSource.FromHwnd(handle).AddHook(Protect);
             };
             StateChanged+=delegate{if(!stopped&&WindowState==WindowState.Minimized)WindowState=WindowState.Normal;};
+            DpiChanged+=delegate{Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(Reposition));};
             Closed+=delegate{Stop();};
         }
         static IntPtr Protect(IntPtr hwnd,int message,IntPtr w,IntPtr l,ref bool handled){
@@ -80,24 +105,23 @@ namespace Xingyu {
             if(Shelf.MinimizeRequest(message,w.ToInt64()))handled=true;
             return IntPtr.Zero;
         }
-        internal static Area Placement(Area area,double scale,int side){
-            double fit=Math.Min(scale,Math.Min(area.Width/IslandFace.FullWidth,area.Height/IslandFace.FullHeight));
-            int w=Math.Max(1,(int)Math.Round(IslandFace.FullWidth*fit));
-            int h=Math.Max(1,(int)Math.Round(IslandFace.FullHeight*fit));
-            int inset=Math.Min((area.Width-w)/2,(int)Math.Round(24*fit));
-            int x=side==1?area.Left+inset:side==2?area.Right-w-inset:area.Left+(area.Width-w)/2;
-            return new Area(x,Math.Min(area.Top+(int)Math.Round(8*fit),area.Bottom-h),w,h);
-        }
         public void Reposition(){
             if(stopped)return;
             var screen=Displays.ScreenFor(hub.P.Display,false);
             double scale=Displays.Scale(screen);
-            var bounds=Placement(screen.WorkingArea,scale,hub.P.IslandSide);
+            var bounds=IslandSize.Bounds(screen.Bounds,screen.WorkingArea,scale,hub.P.IslandSide,hub.P.IslandScale);
             Width=bounds.Width/scale;Height=bounds.Height/scale;
             Displays.Position(this,bounds,scale);
         }
+        internal object Measurement(){
+            if(stopped||!IsVisible)return null;
+            var dpi=VisualTreeHelper.GetDpi(this);
+            return new {automatic=hub.P.IslandScale==0,widthPx=(int)Math.Round(ActualWidth*dpi.DpiScaleX),
+                heightPx=(int)Math.Round(ActualHeight*dpi.DpiScaleY)};
+        }
         public void Configure(bool blocked){
             if(stopped)return;
+            Face.SetExpandMode(hub.P.IslandExpandMode);
             if(media!=hub.P.IslandMedia){ReleaseMedia();media=hub.P.IslandMedia;}
             Reposition();SetOccluded(blocked);Face.AnimateWaves();
         }
@@ -160,10 +184,18 @@ namespace Xingyu {
         }
         void Command(IslandCommand command){
             var target=Face.Track;
-            if(stopped||occluded||busy||hub.Ending||target==null||target.Send==null||!target.Allows(command))return;
+            if(target==null||target.Send==null||!target.Allows(command))return;
+            Dispatch(()=>target.Send(command));
+        }
+        void Seek(IslandTrack target,long ticks){
+            if(!Face.PlayerVisible||target!=Face.Track||!target.CanSeek||ticks<target.Range.First||ticks>target.Range.Last)return;
+            Dispatch(()=>target.Seek(ticks));
+        }
+        void Dispatch(Func<Task<bool>> action){
+            if(stopped||occluded||busy||!media||hub.Ending)return;
             transport++;busy=true;Face.SetBusy(true);
             int ticket=generation;
-            Task.Run(()=>target.Send(command)).ContinueWith(t=>{
+            Task.Run(action).ContinueWith(t=>{
                 bool sent=!t.IsCanceled&&t.Exception==null&&t.Result;
                 Post(ticket,delegate{
                     busy=false;Face.SetBusy(false);
