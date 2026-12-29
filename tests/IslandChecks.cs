@@ -119,6 +119,7 @@ namespace Xingyu {
             try{
                 int commands=0;IslandCommand last=IslandCommand.Play;
                 var face=new IslandFace(null,c=>{commands++;last=c;});
+                Check(face.Resume.Visibility==Visibility.Collapsed,"first clock frame hides resume before a player responds");
                 face.UpdateStatus(now,14,47);face.UpdateTrack(null);
                 Check(!face.Playing&&face.Capsule.Width==IslandFace.TimeWidth&&face.Resume.Visibility==Visibility.Collapsed,"no media shows clock and metrics");
                 face.UpdateTrack(song);face.Expand(true);face.UpdateStatus(now,14,47);

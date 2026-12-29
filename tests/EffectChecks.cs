@@ -18,9 +18,9 @@ namespace Xingyu {
         }
         static void EffectChecks(){
             const int high=EffectField.HighRefresh;
-            Check(RenderBudget.Fps(high,240,true,1920L*1080)==60&&RenderBudget.Fps(high,240,false,1920L*1080)==30,"adaptive rendering caps desktop and foreground windows at 60 and 30 FPS");
-            Check(RenderBudget.Fps(high,144,true,2560L*1440)<60&&RenderBudget.Fps(high,144,false,2560L*1440)<30&&RenderBudget.Fps(high,144,true,3840L*2160)<RenderBudget.Fps(high,144,true,2560L*1440),"pixel budget lowers rates on larger or multiple screens");
-            Check(RenderBudget.Fps(0,240,true,1000000)==0&&RenderBudget.Fps(1,240,true,1000000)==15&&RenderBudget.PreviewFps(high,240)==60,"adaptive budget preserves off and energy saving, caps preview");
+            Check(RenderBudget.SoftwareFps(high,240,true,1920L*1080)==60&&RenderBudget.SoftwareFps(high,240,false,1920L*1080)==30,"software compatibility fallback stays inside its old 60/30 FPS budget");
+            Check(RenderBudget.SoftwareFps(high,144,true,2560L*1440)<60&&RenderBudget.SoftwareFps(high,144,false,2560L*1440)<30&&RenderBudget.SoftwareFps(high,144,true,3840L*2160)<RenderBudget.SoftwareFps(high,144,true,2560L*1440),"software pixel budget lowers rates on larger or multiple screens");
+            Check(RenderBudget.Fps(0,240,true,1000000)==0&&RenderBudget.Fps(1,240,true,1000000)==15&&RenderBudget.PreviewFps(high,240)==240,"adaptive budget preserves off and energy saving, unlocks high refresh preview");
             var dense=new Prefs{Density=100};var budgetField=new EffectField(dense,false,0);budgetField.DensityLimit=RenderBudget.Density(false,2560L*1440);
             Check(budgetField.EffectiveDensity==48&&dense.Density==100&&RenderBudget.Density(true,2560L*1440)==65,"runtime density limit preserves the saved intensity preference");
             Check(EffectField.Fps(high,144)==144&&EffectField.Fps(high,240)==240&&EffectField.Fps(high,360)==240,"high refresh follows the screen up to 240 Hz");

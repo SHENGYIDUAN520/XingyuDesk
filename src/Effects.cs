@@ -11,16 +11,27 @@ using System.Windows.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace Xingyu {
-    // Treat a fullscreen alpha layer as a pixel-throughput budget, not as a game.
-    // These limits never change the user's monitor refresh rate or saved density preference.
+    // A display mode is read-only. Independent flip chains follow each active monitor.
+    // The CPU fallback keeps its low pixel budget even when the saved quality is High.
     static class RenderBudget {
-        public const int DesktopMax=60, BackgroundMax=30;
+        public const int DesktopMax=240,BackgroundMax=30,SoftwareMax=60;
         public static int Fps(int quality,int refresh,bool desktop,long pixels){
+            if(quality==EffectField.HighRefresh)
+                return Math.Min(desktop?DesktopMax:BackgroundMax,EffectField.Fps(quality,refresh));
+            return SoftwareFps(quality,refresh,desktop,pixels);
+        }
+        public static int SoftwareFps(int quality,int refresh,bool desktop,long pixels){
             int raw=EffectField.Fps(quality,refresh);
             if(raw==0)return 0;
-            int cap=desktop?DesktopMax:BackgroundMax;
+            int cap=desktop?SoftwareMax:BackgroundMax;
             if(pixels>0)cap=Math.Min(cap,Math.Max(10,(int)((desktop?160000000d:90000000d)/pixels)));
             return Math.Min(raw,cap);
+        }
+        internal static double Scale(long pixels,int hz){
+            // Allocate bandwidth to frame cadence first. The compositor scales the
+            // premultiplied layer, never the user's desktop, UI or cursor positions.
+            if(pixels<=0||hz<=0)return 1;
+            return Math.Max(.33,Math.Min(1,Math.Sqrt(540000000d/(pixels*hz))));
         }
         public static int Density(bool desktop,long pixels){
             int cap=desktop?65:48;
@@ -28,7 +39,7 @@ namespace Xingyu {
             if(pixels>8000000)cap=Math.Min(cap,desktop?42:30);
             return cap;
         }
-        public static int PreviewFps(int quality,int refresh){return Math.Min(DesktopMax,EffectField.Fps(quality,refresh));}
+        public static int PreviewFps(int quality,int refresh){return EffectField.Fps(quality,refresh);}
     }
     // One deterministic drawing engine is shared by the live preview, desktop surfaces and tests.
     // Fixed seeds keep particle identities stable during changes in density or frame rate.
@@ -44,13 +55,16 @@ namespace Xingyu {
         double time;
         int next;
         public int DensityLimit=100;
+        internal int Paints;
+        internal Action InputReceived;
+        internal double FrameTime{get{return time;}}
         internal int EffectiveDensity{get{return Math.Min(p.Density,DensityLimit);}}
         Point previous=new Point(-100,-100);
         string palette="";
         SolidColorBrush white,ice,star,accent,softPink,petal,pinkFold;
         RadialGradientBrush bloom,snowGlow,greenGlow;
         LinearGradientBrush ribbon,comet,polar;
-        Pen edge,flake,streak,silk;
+        Pen edge,flake,streak,silk,rain,rim;
         static readonly Geometry flower=Shape("M 0,0 C -6,-1 -11,-8 -6,-11 L -4,-9 L -4,-12 Q 5,-11 0,0 Z");
         static readonly Geometry fold=Shape("M 0,0 Q -7,-4 -6,-11 L -4,-9 Q -1,-7 0,0 Z");
         static readonly Geometry glint=Shape("M 0,-5 C .48,-1.1 .94,-.38 4,0 Q .44,.51 0,5 Q -.44,.51 -4,0 Q -.44,-.51 0,-5 Z");
@@ -70,10 +84,15 @@ namespace Xingyu {
                 Size=.52+rng.NextDouble()*.72,Turn=.3+rng.NextDouble()*1.7};
             IsHitTestVisible=sample;ClipToBounds=true;
             if(sample){
-                MouseMove+=delegate(object o,MouseEventArgs e){if(Motion.Full)Pointer(e.GetPosition(this),false);};
-                MouseLeftButtonDown+=delegate(object o,MouseButtonEventArgs e){if(Motion.Full)Pointer(e.GetPosition(this),true);};
+                MouseMove+=delegate(object o,MouseEventArgs e){if(Motion.Full)PreviewInput(e.GetPosition(this),false);};
+                MouseLeftButtonDown+=delegate(object o,MouseButtonEventArgs e){if(Motion.Full)PreviewInput(e.GetPosition(this),true);};
                 MouseLeave+=delegate{ForgetPointer();};
             }
+        }
+        internal void PreviewInput(Point at,bool click){
+            if(!IsHitTestVisible)return;
+            Pointer(at,click);
+            if(InputReceived!=null)InputReceived();
         }
         public void ForgetPointer(){previous=new Point(-100,-100);}
         void SetColors(){
@@ -84,6 +103,12 @@ namespace Xingyu {
             softPink=UI.Paint(UI.Mix(UI.Parse("#FFF0F6"),c,.075));petal=UI.Paint(UI.Mix(UI.Parse("#FFAECE"),c,.18));pinkFold=UI.Paint(UI.Parse("#E07AA8"));
             bloom=Glow(c,192);snowGlow=Glow(Colors.White,219);greenGlow=Glow(UI.Mix(UI.Parse("#B7FF81"),c,.42),226);
             edge=Stroke(ice,1.45);flake=Stroke(white,1.0);
+            var drops=new LinearGradientBrush(UI.Alpha(c,0),UI.Alpha(UI.Mix(c,Colors.White,.42),215),90);
+            drops.Freeze();rain=Stroke(drops,1.2);
+            var shell=new LinearGradientBrush(new GradientStopCollection{
+                new GradientStop(UI.Alpha(Colors.White,240),0),new GradientStop(UI.Alpha(c,185),.42),
+                new GradientStop(UI.Alpha(UI.Parse("#FFC4EB"),218),1)},70);
+            shell.Freeze();rim=Stroke(shell,1.35);
             comet=new LinearGradientBrush(UI.Alpha(Colors.White,252),UI.Alpha(c,0),-18);comet.Freeze();streak=Stroke(comet,1.8);
             ribbon=new LinearGradientBrush(new GradientStopCollection{
                 new GradientStop(UI.Alpha(c,0),0),new GradientStop(UI.Alpha(c,155),.33),
@@ -102,15 +127,15 @@ namespace Xingyu {
         }
         public int LiveSparks{get{int n=0;foreach(var s in sparks)if(s.Life>s.Age)n++;return n;}}
         public void Pointer(Point at,bool click){
-            if(click&&p.Has(Fx.Ripple))SparkAt(at,Fx.Ripple,0,0,.70,1);
-            if(click&&p.Has(Fx.Burst)){
+            if(click&&Power(Fx.Ripple)>0)SparkAt(at,Fx.Ripple,0,0,.70,1);
+            if(click&&Power(Fx.Burst)>0){
                 int n=6+EffectiveDensity/8;
                 for(int i=0;i<n;i++){
                     double a=i*6.283/n+rng.NextDouble()*.26,f=35+rng.NextDouble()*106;
                     SparkAt(at,Fx.Burst,f*Math.Cos(a),f*Math.Sin(a),.4+rng.NextDouble()*.53,1+rng.NextDouble()*2);
                 }
             }
-            if(p.Has(Fx.Trail)&&(at-previous).Length>3){
+            if(Power(Fx.Trail)>0&&(at-previous).Length>3){
                 int count=previous.X<0?1:Math.Min(5,1+(int)((at-previous).Length/11));
                 for(int i=0;i<count;i++){
                     Point origin=at+(previous-at)*(i/(double)count);
@@ -154,8 +179,10 @@ namespace Xingyu {
             if(Power(Fx.Fireflies)>0)Floaters(d,w,h,scale,density,true);
             if(Power(Fx.Snow)>0)Winter(d,w,h,scale,density);
             if(Power(Fx.Petals)>0)Sakura(d,w,h,scale,density);
+            if(Power(Fx.Rain)>0)Weather(d,w,h,scale,density,false);
+            if(Power(Fx.Bubbles)>0)Weather(d,w,h,scale,density,true);
             Flecks(d);
-            d.Pop();if(preview)d.Pop();FramePainted();
+            d.Pop();if(preview){d.Pop();Paints++;}FramePainted();
         }
         static void Stamp(DrawingContext d,Point pos,Geometry g,Brush b,Pen pen,double sx,double sy,double degrees){
             var m=Matrix.Identity;m.Scale(sx,sy);m.Rotate(degrees);m.Translate(pos.X,pos.Y);
@@ -239,6 +266,28 @@ namespace Xingyu {
                 d.PushOpacity(.13+.86*Wave(theta*1.9));
                 if(forest||i%3==0)d.DrawEllipse(forest?greenGlow:bloom,null,pt,r*7,r*7);
                 d.DrawEllipse(forest?ice:accent,null,pt,r,r);d.Pop();
+            }
+            d.Pop();
+        }
+        void Weather(DrawingContext d,double w,double h,double k,double density,bool bubbles){
+            int count=Math.Min(seeds.Length,(int)((bubbles?21:98)*density));
+            d.PushOpacity(Power(bubbles?Fx.Bubbles:Fx.Rain));
+            for(int i=0;i<count;i++){
+                var s=seeds[(i+(bubbles?156:73))%seeds.Length];
+                if(bubbles){
+                    double x=Unit(s.X+23*Math.Sin(time*.65+s.Phase)/w)*w;
+                    double y=Unit(s.Y-time*(13+28*s.Depth)/(h+76))*(h+76)-38;
+                    double r=(6+16*s.Depth)*k*s.Size;
+                    d.PushOpacity(.43+.5*Wave(time+s.Phase));
+                    d.DrawEllipse(null,rim,new Point(x,y),r,r);
+                    d.DrawEllipse(white,null,new Point(x-r*.41,y-r*.59),1.9*k,1.45*k);
+                }else{
+                    double v=210+395*s.Depth,x=Unit(s.X-time*v*.18/(w+62))*(w+62)-31;
+                    double y=Unit(s.Y+time*v/(h+62))*(h+62)-31,len=k*s.Size*(10+26*s.Depth);
+                    d.PushOpacity(.21+.5*s.Depth);
+                    d.DrawLine(rain,new Point(x,y),new Point(x-.18*len,y+len));
+                }
+                d.Pop();
             }
             d.Pop();
         }
@@ -391,57 +440,87 @@ namespace Xingyu {
         readonly FramePacer pulse=new FramePacer();
         readonly Prefs prefs;
         internal readonly EffectField Field;
+        readonly TextBlock status,control;
+        readonly RefreshGovernor governor=new RefreshGovernor();
+        readonly Stopwatch measurement=new Stopwatch();
         Window owner;
-        string device;
         int refreshHz;
-        public ScenePreview(Prefs p){
-            prefs=p;Height=177;
-            var backdrop=new Border{CornerRadius=new CornerRadius(17),
-                Background=new LinearGradientBrush(new GradientStopCollection{
-                    new GradientStop(UI.Parse("#0D1A3D"),0),
-                    new GradientStop(UI.Parse("#284997"),.55),
-                    new GradientStop(UI.Parse("#385E87"),1)},27)};
+        bool paused,continuous;
+        static TextBlock Light(string value,double size,bool strong=false){
+            var t=UI.T(value,size,UI.White,strong);
+            t.Foreground=Brushes.White;t.IsHitTestVisible=false;
+            return t;
+        }
+        public ScenePreview(Prefs p,int scene=0,string name="星屿月夜",string description="星光掠过静谧的湖面",bool still=false,Action<bool> onPause=null){
+            prefs=p;Height=204;paused=still;
             Field=new EffectField(p,true,0);
+            Field.InputReceived=delegate{if(!pulse.Running&&Field.LiveSparks>0)Refresh();};
             Field.Still(.6);
-            Children.Add(backdrop);Children.Add(Field);
-            var hint=UI.T("实时预览",12.5,"#FEFFFF",true);
-            var dot=UI.Size(UI.Box(null,"#8BFFDE",3),6,6);
-            var status=UI.Box(UI.Row(dot,UI.Margin(hint,7)),"#67364A75",12,0,"#42DDEEFF");
-            status.Padding=new Thickness(12,6,12,6);status.HorizontalAlignment=HorizontalAlignment.Left;
-            status.VerticalAlignment=VerticalAlignment.Top;status.Margin=new Thickness(15);
-            status.IsHitTestVisible=false;Children.Add(status);
-            var footer=UI.T("在这里移动或点击鼠标，体验已选特效",12.5,"#E4EEFFFF");
-            footer.VerticalAlignment=VerticalAlignment.Bottom;footer.Margin=new Thickness(18,0,0,15);
-            footer.IsHitTestVisible=false;Children.Add(footer);
+            Children.Add(new SceneArt(scene));Children.Add(Field);
+            status=Light("场景预览",11.5,true);
+            var dot=UI.Size(UI.Box(null,null,4),7,7);
+            dot.Background=UI.Paint(UI.Parse("#86FFE0"));
+            var live=UI.Row(dot,UI.Margin(status,7));
+            var title=Light(name,31,true);
+            var note=Light(description,13);note.Opacity=.88;
+            var text=UI.Col(live,UI.Margin(title,0,14,0,6),note);
+            text.IsHitTestVisible=false;text.VerticalAlignment=VerticalAlignment.Center;
+            Children.Add(UI.Margin(text,27,0,100,0));
+            control=UI.G("",13);control.Foreground=Brushes.White;
+            var button=UI.Size(UI.Btn(control,delegate{paused=!paused;if(onPause!=null)onPause(paused);Refresh();},"暂停或继续预览"),35,35);
+            button.Name="PreviewPlayback";button.Background=UI.Paint(UI.Parse("#73071229"));
+            button.BorderBrush=UI.Paint(UI.Parse("#41FFFFFF"));
+            button.HorizontalAlignment=HorizontalAlignment.Right;button.VerticalAlignment=VerticalAlignment.Top;
+            Children.Add(UI.Margin(button,0,15,16));
             pulse.Tick+=delegate(double dt){
                 if(!CanPlay()){Refresh();return;}
                 Field.Step(dt);
+                if(!continuous&&Field.LiveSparks==0){Refresh();return;}
+                if(measurement.ElapsedMilliseconds>=1100){
+                    int rate=(int)Math.Round(Field.Paints/measurement.Elapsed.TotalSeconds);
+                    status.Text="预览绘制    "+rate+" FPS";
+                    if(continuous&&prefs.Quality==EffectField.HighRefresh){
+                        governor.Sample(rate,0);
+                        Field.DensityLimit=governor.Density;
+                        pulse.Start(governor.Target,true);
+                    }
+                    Field.Paints=0;measurement.Restart();
+                }
             };
             Loaded+=delegate{
                 owner=Window.GetWindow(this);
-                if(owner!=null){owner.Activated+=Recheck;owner.Deactivated+=Recheck;owner.StateChanged+=Recheck;owner.LocationChanged+=Moved;}
+                if(owner!=null){owner.Activated+=Recheck;owner.Deactivated+=Recheck;owner.StateChanged+=Recheck;}
                 Refresh();
             };
             Unloaded+=delegate{
-                if(owner!=null){owner.Activated-=Recheck;owner.Deactivated-=Recheck;owner.StateChanged-=Recheck;owner.LocationChanged-=Moved;}
+                if(owner!=null){owner.Activated-=Recheck;owner.Deactivated-=Recheck;owner.StateChanged-=Recheck;}
                 owner=null;Stop();
             };
             IsVisibleChanged+=delegate{Refresh();};
+            Refresh();
         }
-        bool CanPlay(){return Motion.Full&&IsVisible&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized;}
-        void Stop(){pulse.Stop();device=null;}
+        bool CanPlay(){return !paused&&Motion.Full&&prefs.FxOpacity>0&&((Fx)prefs.FxMask&Atmosphere.World)!=0&&IsVisible&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized;}
+        void Stop(){pulse.Stop();measurement.Reset();Field.ForgetPointer();}
         void Recheck(object o,EventArgs e){Refresh();}
-        void Moved(object o,EventArgs e){if(prefs.Quality==EffectField.HighRefresh)Refresh();}
-        public void DisplayChanged(){device=null;Refresh();}
+        public void DisplayChanged(int hz){refreshHz=hz;Refresh();}
         public void Refresh(){
-            if(CanPlay()){
+            control.Text=paused?UI.Launch:"\uE769";
+            Fx active=Atmosphere.Powered(prefs);
+            continuous=(active&SceneRecipe.Scenery)!=0;
+            bool play=CanPlay()&&active!=0;
+            Field.IsHitTestVisible=play&&(active&Atmosphere.Interactive)!=0;
+            if(!play||!continuous&&Field.LiveSparks==0){
+                Stop();
+                status.Text=paused?"预览已暂停":!Motion.Full?"静态预览":play?"移动或单击鼠标试试":"场景预览";
+            }else{
                 bool sync=prefs.Quality==EffectField.HighRefresh;
-                if(sync){
-                    var screen=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle);
-                    if(device!=screen.DeviceName){device=screen.DeviceName;refreshHz=Displays.RefreshRate(screen);}
+                int rate=RenderBudget.PreviewFps(prefs.Quality,refreshHz);
+                if(!pulse.Running||governor.Limit!=rate){
+                    governor.Reset(rate);Field.DensityLimit=100;Field.Paints=0;measurement.Restart();
+                    status.Text="实时预览";
                 }
-                pulse.Start(RenderBudget.PreviewFps(prefs.Quality,refreshHz),sync);
-            }else Stop();
+                pulse.Start(governor.Target,sync);
+            }
             Field.InvalidateVisual();
         }
     }

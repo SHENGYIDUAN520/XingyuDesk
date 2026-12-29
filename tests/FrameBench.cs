@@ -10,6 +10,25 @@ using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Windows.Threading;
 namespace Xingyu {
+    sealed partial class SceneWorker {
+        internal readonly List<long> Samples=new List<long>(4096);
+        internal GpuCanvas.Statistics FirstStats,LastStats;
+        internal bool Recording,HaveStats;
+        internal bool Finished{get{lock(sync)return completed;}}
+        partial void Presented(long time,GpuCanvas canvas){
+            lock(Samples){
+                if(!Recording)return;
+                Samples.Add(time);
+                GpuCanvas.Statistics s;
+                if(Samples.Count%16!=1||!canvas.TryStatistics(out s))return;
+                if(!HaveStats){FirstStats=s;HaveStats=true;}
+                LastStats=s;
+            }
+        }
+    }
+    sealed partial class DesktopLayer {
+        internal SceneWorker Engine {get{return worker;}}
+    }
     sealed partial class EffectField {
         public List<long> Presents=new List<long>();
         partial void FramePainted(){Presents.Add(Stopwatch.GetTimestamp());}
@@ -18,6 +37,66 @@ namespace Xingyu {
         [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(Displays.PointI pt);
         [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
         static int cases;
+        static void PreviewRate(Prefs p,Fx mask){
+            p.FxMask=(int)mask;p.FxOpacity=82;p.Quality=EffectField.HighRefresh;UI.ApplyLook(p);
+            var field=new EffectField(p,true,0);
+            var holder=new Window{Height=204,Width=864,ShowActivated=false,ShowInTaskbar=false,WindowStyle=WindowStyle.None,
+                ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Opacity=.025,Background=Brushes.Transparent,
+                IsHitTestVisible=false,Content=UI.Layers(new SceneArt(0),field)};
+            var handle=new WindowInteropHelper(holder).EnsureHandle();
+            Displays.SetWindowLong(handle,-20,(Displays.GetWindowLong(handle,-20)|DesktopLayer.StyleMask)&~0x40000);
+            var pulse=new FramePacer();
+            try{
+                holder.Show();
+                Displays.SetWindowPos(handle,new IntPtr(1),0,0,0,0,0x13);
+                int hz=Motion.RateFor(holder);
+                pulse.Tick+=field.Step;
+                pulse.Start(hz,true);Pump(600);field.Presents.Clear();
+                var process=Process.GetCurrentProcess();var cpu=process.TotalProcessorTime;
+                var clock=Stopwatch.StartNew();Pump(2800);
+                pulse.Stop();double t=clock.Elapsed.TotalSeconds;
+                double load=(process.TotalProcessorTime-cpu).TotalSeconds*100/t/Environment.ProcessorCount;
+                Console.WriteLine("WPF preview target={0} paint-Hz={1:0.00} CPU={2:0.00}% mask={3}",hz,field.Presents.Count/t,load,mask);
+                if(field.Presents.Count==0)throw new Exception("No preview frames");
+            }finally{pulse.Stop();holder.Close();}
+        }
+        static void Pump(int ms){
+            var timer=new DispatcherTimer(DispatcherPriority.Normal){Interval=TimeSpan.FromMilliseconds(ms)};
+            var frame=new DispatcherFrame();
+            timer.Tick+=delegate{timer.Stop();frame.Continue=false;};
+            timer.Start();Dispatcher.PushFrame(frame);
+        }
+        static void Hardware(DesktopLayer layer,Prefs p,Fx mask,bool desktop,int ms){
+            p.FxMask=(int)mask;p.Density=100;p.FxOpacity=3;p.Quality=EffectField.HighRefresh;
+            UI.ApplyLook(p);
+            Exception failure=null;
+            layer.Accelerate(new SceneOptions(p),desktop,(long)layer.Bounds.Width*layer.Bounds.Height,
+                error=>failure=error);
+            var engine=layer.Engine;
+            Pump(900);
+            if(failure!=null)throw failure;
+            if(!engine.Initialized)throw new InvalidOperationException("GPU initialization timeout");
+            var proc=Process.GetCurrentProcess();
+            var cpu=proc.TotalProcessorTime;
+            var time=Stopwatch.StartNew();
+            lock(engine.Samples){engine.HaveStats=false;engine.Samples.Clear();engine.Recording=true;}
+            Pump(ms);
+            lock(engine.Samples){engine.Recording=false;}
+            double seconds=time.Elapsed.TotalSeconds;
+            if(failure!=null)throw failure;
+            var stamps=engine.Samples;
+            if(stamps.Count<10)throw new InvalidOperationException("Not enough hardware samples.");
+            var intervals=new List<double>();
+            for(int i=1;i<stamps.Count;i++)intervals.Add((stamps[i]-stamps[i-1])*1000.0/Stopwatch.Frequency);
+            intervals.Sort();
+            double load=(proc.TotalProcessorTime-cpu).TotalSeconds*100/seconds/Environment.ProcessorCount;
+            double rate=(stamps.Count-1)*1000/intervals.Sum();
+            var a=engine.FirstStats;var b=engine.LastStats;
+            string sync=b.SyncTime<=a.SyncTime?"unavailable":((b.Presents-a.Presents)*(double)Stopwatch.Frequency/(b.SyncTime-a.SyncTime)).ToString("F2");
+            Console.WriteLine("GPU {0}x{1} desktop={2} target={3} density={4} frames={5} submit-Hz={6:0.00} DXGI-Hz={7} median={8:0.00} p95={9:0.00} p99={10:0.00} cpu={11:0.00}% WS={12:0.0}MiB layers={13}",
+                engine.Width,engine.Height,desktop,engine.Target,engine.Density,stamps.Count,rate,sync,
+                intervals[intervals.Count/2],intervals[intervals.Count*95/100],intervals[intervals.Count*99/100],load,proc.WorkingSet64/1048576d,mask);
+        }
         static void Measure(DesktopLayer layer,Prefs p,int q,Fx mask,double secs){
             p.Quality=q;p.FxMask=(int)mask;UI.ApplyLook(p);
             bool sync=q==EffectField.HighRefresh;
@@ -62,6 +141,24 @@ namespace Xingyu {
                 }
                 Console.WriteLine("bounds={0}x{1} protected={2} missed={3}/9 noActivation={4} topmost={5} tier={6} clientArea={7} powerSave={8}",layer.Bounds.Width,layer.Bounds.Height,layer.IsProtected,ignored,GetForegroundWindow()==fg,(flags&8)!=0,RenderCapability.Tier>>16,SystemParameters.ClientAreaAnimation,Displays.PowerSaving);
                 if(!layer.IsProtected||ignored!=9||(flags&8)!=0) return 2;
+                if(args.Contains("--gpu")){
+                    Console.WriteLine("Monitor Hz="+Displays.RefreshRate(System.Windows.Forms.Screen.PrimaryScreen));
+                    GpuCanvas.CheckPixels();
+                    Hardware(layer,p,Fx.Stars,true,5400);
+                    Hardware(layer,p,Atmosphere.World,true,args.Contains("--sustain")?90000:6400);
+                    Hardware(layer,p,Fx.Stars|Fx.Rain|Fx.Silk,false,3600);
+                    if(args.Contains("--sustain"))Hardware(layer,p,Atmosphere.World,true,9000);
+                    Console.WriteLine("protected="+layer.IsProtected+" clickThrough="+(WindowFromPoint(new Displays.PointI(layer.Bounds.Left+85,layer.Bounds.Top+85))!=h));
+                    var worker=layer.Engine;
+                    layer.ReleaseGraphics();layer.Hide();
+                    for(int n=0;n<40&&!worker.Finished;n++)Pump(50);
+                    if(!worker.Finished)throw new Exception("Scene worker did not release the display.");
+                    Console.WriteLine("GPU worker stopped, swap chain released.");
+                    GpuCanvas.Offscreen240();
+                    PreviewRate(p,Fx.Stars);
+                    PreviewRate(p,Atmosphere.World);
+                    return 0;
+                }
                 Measure(layer,p,1,Fx.Stars,10);
                 Measure(layer,p,2,Fx.Stars,10);
                 Measure(layer,p,3,Fx.Stars|Fx.Snow|Fx.Petals|Fx.Aurora|Fx.Fireflies,10);

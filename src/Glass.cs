@@ -11,7 +11,7 @@ using System.Windows.Threading;
 using System.Windows.Shapes;
 
 namespace Xingyu {
-    [Flags] public enum Fx { Snow=1,Stars=2,Petals=4,Fireflies=8,Aurora=16,Trail=32,Ripple=64,Burst=128,Dock=256,Shine=512,Sky=1024,Particles=2048,Silk=4096 }
+    [Flags] public enum Fx { Snow=1,Stars=2,Petals=4,Fireflies=8,Aurora=16,Trail=32,Ripple=64,Burst=128,Dock=256,Shine=512,Sky=1024,Particles=2048,Silk=4096,Rain=8192,Bubbles=16384 }
     static partial class UI {
         public static Prefs Look=new Prefs();
         public static bool IsGlass {get{return Theme==3;}} // original bright crystal palette

@@ -133,13 +133,14 @@ namespace Xingyu {
             Content=shell;
             Fit(true);
             SourceInitialized+=delegate{
-                HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(ScreenMessage);Fit(true);
+                HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(ScreenMessage);Fit(true);RefreshPreviewDisplay();
             };
+            LocationChanged+=delegate{UpdateRate(false);};
             Activated+=delegate{if(hub.Air!=null)hub.Air.Update();};
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;Collapse();}};
             trimAfterHide.Tick+=delegate{
                 trimAfterHide.Stop();if(IsVisible||ask)return;
-                ReleaseRows();ClearIndex();content.Children.Clear();preview=null;clockText=dateText=searchCount=null;
+                ReleaseRows();ClearIndex();content.Children.Clear();preview=null;skyBanner=null;rateText=refreshBadge=effectStatus=null;clockText=dateText=searchCount=null;
                 Icons.Retain(hub.Pins,true);
             };
             IsVisibleChanged+=delegate{
@@ -246,7 +247,7 @@ namespace Xingyu {
             transition=!keep&&!Finding&&!hub.Demo&&Motion.Enabled;
             Motion.ResetTransition(content);
             content.Opacity=1;
-            clockText=null;dateText=null;preview=null;
+            clockText=null;dateText=null;preview=null;skyBanner=null;rateText=refreshBadge=effectStatus=null;
             debounce.Stop();scroller.IsHitTestVisible=true;
             ReleaseRows();resultsOpen=false;searchCount=null;
             BuildSide();content.Children.Clear();
@@ -410,10 +411,12 @@ namespace Xingyu {
             if(button!=null)col.Children.Add(UI.Margin(UI.Center(button),0,20));
             content.Children.Add(UI.Margin(UI.Center(col),0,75));
         }
+        SkyLife skyBanner;
         void Home(){
             var all=hub.Visible;
             int games=all.Count(x=>x.Game(P));
-            var banner=UI.Layers(new SkyLife());banner.Height=151;
+            var banner=UI.Layers(skyBanner=new SkyLife());banner.Height=151;
+            UpdateRate();
             
             clockText=UI.Num("",45,"#FAFCFF",true);clockText.LineHeight=54;clockText.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
             dateText=UI.T("",13.5,"#E0EDFF");
@@ -580,7 +583,8 @@ namespace Xingyu {
             if(!platforms.Contains(gameFilter))gameFilter="全部";
             var text=UI.Col(UI.T("游戏库",27,"#FAFCFF",true),UI.Margin(UI.T(games.Count+" 款游戏   ·   "+platforms.Count+" 个来源",13.5,"#DFE6FF"),1,8));
             text.VerticalAlignment=VerticalAlignment.Center;text.Margin=new Thickness(26,0,0,0);
-            var surface=UI.Layers(new SkyLife(true),text);surface.Height=119;
+            var surface=UI.Layers(skyBanner=new SkyLife(true),text);surface.Height=119;
+            UpdateRate();
             var action=UI.LabelBtn(UI.AddFolder,"添加游戏目录",()=>hub.ChooseFolder(true));
             action.Background=UI.B("#D82C3362");action.BorderBrush=UI.B("#807C8CC5");
             action.Margin=new Thickness(0,0,17,13);action.HorizontalAlignment=HorizontalAlignment.Right;action.VerticalAlignment=VerticalAlignment.Bottom;

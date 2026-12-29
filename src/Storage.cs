@@ -36,7 +36,8 @@ namespace Xingyu {
             p.GlassOpacity=Limit(p.GlassOpacity,64,98);p.Blur=Limit(p.Blur,0,48);
             UI.ValidateMaterials(p);
             p.AudioStyle=Limit(p.AudioStyle,0,2);p.AudioHeight=Limit(p.AudioHeight,18,80);
-            p.GlobalMotionStyle=Motion.NormalizeProfile(p.GlobalMotionStyle);p.AppLaunchStyle=Limit(p.AppLaunchStyle,0,3);p.GlobalMotionSpeed=Limit(p.GlobalMotionSpeed,60,160);
+            p.GlobalMotionStyle=Motion.NormalizeProfile(p.GlobalMotionStyle);p.AppLaunchStyle=LaunchCue.Normalize(p.AppLaunchStyle);p.GlobalMotionSpeed=Limit(p.GlobalMotionSpeed,60,160);
+            p.AppLaunchScale=Limit(p.AppLaunchScale,80,150);
             p.UpdateLatestVersion=ReleaseChecker.StableVersion(p.UpdateLatestVersion);
             p.UpdateNotifiedVersion=ReleaseChecker.StableVersion(p.UpdateNotifiedVersion);
             if(p.UpdateAttemptUtc<0||p.UpdateAttemptUtc>DateTime.UtcNow.Ticks)p.UpdateAttemptUtc=0;
@@ -46,7 +47,7 @@ namespace Xingyu {
             if(p.IslandSide<0||p.IslandSide>2)p.IslandSide=0;
             p.Accent=UI.Hex(p.Accent,"#2562D6");p.ParticleColor=UI.Hex(p.ParticleColor,"#98DFFF");
             p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
-            p.FxMask&=8191;
+            p.FxMask&=(int)(Atmosphere.World|Fx.Dock|Fx.Shine|Fx.Sky);
             if(String.IsNullOrWhiteSpace(p.Sort))p.Sort="分类";
             return p;
         }

@@ -112,6 +112,7 @@ namespace Xingyu {
     sealed class SkyLife:Grid {
         readonly Canvas sky=new Canvas{Width=850,Height=152,IsHitTestVisible=false};
         readonly bool games;
+        int motionRate;
         Window owner;
         public bool Active {get;private set;}
         public SkyLife(bool games=false){
@@ -131,6 +132,12 @@ namespace Xingyu {
             };
         }
         void Check(object sender,EventArgs args){Refresh();}
+        internal void DisplayChanged(int hz){
+            int rate=Motion.Quality==EffectField.HighRefresh?EffectField.Fps(EffectField.HighRefresh,hz):0;
+            if(rate==motionRate)return;
+            motionRate=rate;
+            if(Active){Stop();Refresh();}
+        }
         void Refresh(){
             if(UI.IsGlass&&IsVisible&&Motion.Full&&UI.Look.Has(Fx.Sky)&&UI.Look.Strength(Fx.Sky)>0&&owner!=null&&owner.IsActive&&owner.WindowState!=WindowState.Minimized)Begin();
             else Stop();
@@ -149,17 +156,17 @@ namespace Xingyu {
         void Put(FrameworkElement e,double x,double y){
             Canvas.SetLeft(e,x);Canvas.SetTop(e,y);sky.Children.Add(e);
         }
-        static DoubleAnimationBase Drift(double from,double to,double seconds,double offset=0){
+        DoubleAnimationBase Drift(double from,double to,double seconds,double offset=0){
             var a=new DoubleAnimation(from,to,TimeSpan.FromSeconds(seconds)){
                 AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
                 EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut},BeginTime=TimeSpan.FromSeconds(-offset)};
-            Timeline.SetDesiredFrameRate(a,20);return a;
+            Timeline.SetDesiredFrameRate(a,motionRate>0?motionRate:20);return a;
         }
-        static DoubleAnimationBase Pass(double seconds,double offset,params double[] keys){
+        DoubleAnimationBase Pass(double seconds,double offset,params double[] keys){
             var a=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromSeconds(seconds),
                 RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromSeconds(-offset)};
             for(int i=0;i<keys.Length;i+=2)a.KeyFrames.Add(new LinearDoubleKeyFrame(keys[i+1],KeyTime.FromTimeSpan(TimeSpan.FromSeconds(keys[i]))));
-            Timeline.SetDesiredFrameRate(a,30);return a;
+            Timeline.SetDesiredFrameRate(a,motionRate>0?motionRate:30);return a;
         }
         void Meteor(double x,double y,double seconds,double offset){
             var trail=new System.Windows.Shapes.Path{Data=Geometry.Parse("M 0,0 L 91,-31 L 4,1 Z"),

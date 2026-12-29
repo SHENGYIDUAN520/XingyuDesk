@@ -14,7 +14,7 @@ namespace Xingyu {
         public static readonly string[] Profiles={"轻盈淡入","弹性浮动","横向滑移","聚合缩放","随机过渡","纵向浮入","旋转轻展","宽窄舒展","对角滑入"};
         static readonly Random motionRandom=new Random();
         static readonly int[] randomProfiles={0,1,2,3,5,6,7,8};
-                static int randomNext=randomProfiles.Length,lastProfile=1;
+        static int randomNext=randomProfiles.Length,lastProfile=1;
         internal static int NormalizeProfile(int profile){return profile<0?0:profile>=Profiles.Length?4:profile;}
         internal static int ChooseProfile(){
             int p=NormalizeProfile(Profile);if(p!=4){randomNext=randomProfiles.Length;return lastProfile=p;}
@@ -33,6 +33,23 @@ namespace Xingyu {
         public static bool Suspended;
         public static bool Enabled {get{return Quality>0&&Level<2&&!Suspended&&SystemParameters.ClientAreaAnimation;}}
         public static bool Full {get{return Level==0&&Enabled;}}
+        // A grid can start dozens of timelines in one layout pass. Query the
+        // driver once for that burst, still resolving the window's screen each time.
+        [ThreadStatic]static string rateDevice;
+        [ThreadStatic]static int rateStamp,rateValue;
+        internal static void ResetRate(){rateDevice=null;}
+        internal static int RateFor(Visual target){
+            var screen=Displays.ScreenOf(target);
+            int now=Environment.TickCount;
+            if(rateDevice!=screen.DeviceName||unchecked((uint)(now-rateStamp))>=500){
+                rateValue=EffectField.Fps(EffectField.HighRefresh,Displays.RefreshRate(screen));
+                rateDevice=screen.DeviceName;rateStamp=now;
+            }
+            return rateValue;
+        }
+        internal static void Pace(Timeline timeline,int rate){
+            if(Quality==EffectField.HighRefresh&&rate>0)Timeline.SetDesiredFrameRate(timeline,rate);
+        }
         public static int Duration(int ms){return !Enabled?0:Full?ms:Math.Max(55,(int)(ms*.56));}
         public static IEasingFunction Ease(bool elastic=false) {
             if(elastic&&Full)return new BackEase{Amplitude=.44,EasingMode=EasingMode.EaseOut};
@@ -47,49 +64,57 @@ namespace Xingyu {
             }
             return a;
         }
-        static DoubleAnimationBase Arrive(double from,double to,int ms,int delay,bool spring) {
-            if(!Full||delay<=0)return Tween(from,to,ms,0,spring);
+        static DoubleAnimationBase Arrive(double from,double to,int ms,int delay,bool spring,int rate) {
+            if(!Full||delay<=0){
+                var direct=Tween(from,to,ms,0,spring);Pace(direct,rate);return direct;
+            }
             var a=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+            Pace(a,rate);
             a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from,KeyTime.FromTimeSpan(TimeSpan.Zero)));
             a.KeyFrames.Add(new DiscreteDoubleKeyFrame(from,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay))));
             a.KeyFrames.Add(new EasingDoubleKeyFrame(to,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay+ms)),Ease(spring)));
             return a;
         }
-        public static void Fade(UIElement e,double opacity,int ms) {
+        public static void Fade(UIElement e,double opacity,int ms,int rate=0) {
             double start=e.Opacity;
             e.BeginAnimation(UIElement.OpacityProperty,null);
             e.Opacity=opacity;
-            if(Enabled&&Math.Abs(start-opacity)>.001)
-                e.BeginAnimation(UIElement.OpacityProperty,Tween(start,opacity,ms));
+            if(Enabled&&Math.Abs(start-opacity)>.001){
+                var a=Tween(start,opacity,ms);Pace(a,rate);
+                e.BeginAnimation(UIElement.OpacityProperty,a);
+            }
         }
-        public static void Move(Animatable obj,DependencyProperty key,double to,int ms,bool spring=false){
+        public static void Move(Animatable obj,DependencyProperty key,double to,int ms,bool spring=false,int rate=0){
             double from=(double)obj.GetValue(key);
             obj.BeginAnimation(key,null);
             obj.SetValue(key,to);
-            if(Enabled&&Math.Abs(to-from)>.001)obj.BeginAnimation(key,Tween(from,to,ms,0,spring));
+            if(Enabled&&Math.Abs(to-from)>.001){
+                var a=Tween(from,to,ms,0,spring);Pace(a,rate);obj.BeginAnimation(key,a);
+            }
         }
-        public static void Scale(ScaleTransform scale,double value,int ms,bool spring=false) {
-            Move(scale,ScaleTransform.ScaleXProperty,value,ms,spring);
-            Move(scale,ScaleTransform.ScaleYProperty,value,ms,spring);
+        public static void Scale(ScaleTransform scale,double value,int ms,bool spring=false,int rate=0) {
+            Move(scale,ScaleTransform.ScaleXProperty,value,ms,spring,rate);
+            Move(scale,ScaleTransform.ScaleYProperty,value,ms,spring,rate);
         }
         // RenderTransform leaves hit boxes and the scroll extent in their final layout.
         public static void Entrance(FrameworkElement item,double dy=10,int delay=0,int ms=240,double scale=1){
             if(!Enabled)return;
             item.Opacity=1;
-            item.BeginAnimation(UIElement.OpacityProperty,Arrive(0,1,Math.Min(190,ms),delay,false));
+            int rate=Quality==EffectField.HighRefresh?RateFor(item):0;
+            item.BeginAnimation(UIElement.OpacityProperty,Arrive(0,1,Math.Min(190,ms),delay,false,rate));
             item.RenderTransform=Transform.Identity;
             if(!Full)return;
             var group=new TransformGroup();
             if(scale!=1){
                 item.RenderTransformOrigin=new Point(.5,.68);
                 var zoom=new ScaleTransform(1,1);
-                zoom.BeginAnimation(ScaleTransform.ScaleXProperty,Arrive(scale,1,ms,delay,dy>=12));
-                zoom.BeginAnimation(ScaleTransform.ScaleYProperty,Arrive(scale,1,ms,delay,false));
+                zoom.BeginAnimation(ScaleTransform.ScaleXProperty,Arrive(scale,1,ms,delay,dy>=12,rate));
+                zoom.BeginAnimation(ScaleTransform.ScaleYProperty,Arrive(scale,1,ms,delay,false,rate));
                 group.Children.Add(zoom);
             }
             if(dy!=0){
                 var shift=new TranslateTransform();
-                shift.BeginAnimation(TranslateTransform.YProperty,Arrive(dy,0,ms,delay,dy>=12));
+                shift.BeginAnimation(TranslateTransform.YProperty,Arrive(dy,0,ms,delay,dy>=12,rate));
                 group.Children.Add(shift);
             }
             item.RenderTransform=group;
@@ -156,19 +181,25 @@ namespace Xingyu {
             if(pose.Angle!=0||(outgoing&&Full&&Math.Abs(priorAngle)>.01)){rotate=new RotateTransform();group.Children.Add(rotate);}
             group.Children.Add(shift);
             item.RenderTransformOrigin=new Point(.5,.5);item.RenderTransform=group;
-            Func<double,double,double,DoubleAnimation> make=(from,to,current)=>TransitionValue(outgoing?current:from,outgoing?from:to,ms,outgoing);
+            int rate=Quality==EffectField.HighRefresh?RateFor(item):0;
+            Func<double,double,double,DoubleAnimation> make=(from,to,current)=>{
+                var animation=TransitionValue(outgoing?current:from,outgoing?from:to,ms,outgoing);
+                Pace(animation,rate);return animation;
+            };
             scale.BeginAnimation(ScaleTransform.ScaleXProperty,make(pose.Scale,1,Full?priorX:1));
             scale.BeginAnimation(ScaleTransform.ScaleYProperty,make(pose.ScaleY,1,Full?priorY:1));
             if(rotate!=null)rotate.BeginAnimation(RotateTransform.AngleProperty,make(pose.Angle,0,Full?priorAngle:0));
             shift.BeginAnimation(TranslateTransform.XProperty,make(pose.X,0,Full?prior.OffsetX:0));
             if(!outgoing&&Full&&style==1){
                 var settle=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.HoldEnd};
+                Pace(settle,rate);
                 settle.KeyFrames.Add(new DiscreteDoubleKeyFrame(pose.Y,KeyTime.FromTimeSpan(TimeSpan.Zero)));
                 settle.KeyFrames.Add(new EasingDoubleKeyFrame(window?-2.5:-1.5,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms*.78)),Ease()));
                 settle.KeyFrames.Add(new EasingDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)),Ease()));
                 shift.BeginAnimation(TranslateTransform.YProperty,settle);
             }else shift.BeginAnimation(TranslateTransform.YProperty,make(pose.Y,0,Full?prior.OffsetY:0));
             var fade=TransitionValue(outgoing?previousOpacity:0,outgoing?0:1,ms,outgoing);
+            Pace(fade,rate);
             bool complete=false;
             Action finish=delegate{
                 if(complete||state.Version!=token)return;
@@ -216,10 +247,11 @@ namespace Xingyu {
                     body=b.Template.FindName("body",b) as Border;
                     sweep=b.Template.FindName("sweep",b) as Border;
                 }
-                Move(slide,TranslateTransform.YProperty,-2.6,205,true);
+                int rate=Quality==EffectField.HighRefresh?RateFor(b):0;
+                Move(slide,TranslateTransform.YProperty,-2.6,205,true,rate);
                 if(body!=null){
                     if(shadow==null)shadow=UI.Shadow(9,3,.0);
-                    body.Effect=shadow;Move(shadow,DropShadowEffect.OpacityProperty,.19,171);
+                    body.Effect=shadow;Move(shadow,DropShadowEffect.OpacityProperty,.19,171,false,rate);
                 }
                 if(sweep==null||!UI.Look.Has(Fx.Shine)||UI.Look.Strength(Fx.Shine)<=0)return;
                 var ray=new LinearGradientBrush(new GradientStopCollection{
@@ -228,13 +260,14 @@ namespace Xingyu {
                     new GradientStop(Colors.Transparent,.72),new GradientStop(Colors.Transparent,1)},23);
                 var sheen=new TranslateTransform(-1.2,0);ray.RelativeTransform=sheen;
                 sweep.Background=ray;sweep.Opacity=UI.Look.Strength(Fx.Shine)*.0085;
-                Move(sheen,TranslateTransform.XProperty,1.5,810);
+                Move(sheen,TranslateTransform.XProperty,1.5,810,false,rate);
             };
             b.MouseLeave+=delegate{
                 if(slide==null)return;
-                Move(slide,TranslateTransform.YProperty,0,193);
+                int rate=Quality==EffectField.HighRefresh?RateFor(b):0;
+                Move(slide,TranslateTransform.YProperty,0,193,false,rate);
                 if(shadow!=null){
-                    Move(shadow,DropShadowEffect.OpacityProperty,0,156);
+                    Move(shadow,DropShadowEffect.OpacityProperty,0,156,false,rate);
                     if(body!=null)body.Effect=null;
                 }
                 if(sweep!=null){sweep.Opacity=0;sweep.Background=null;}
@@ -252,8 +285,9 @@ namespace Xingyu {
                     press=new ScaleTransform(1,1);child.RenderTransform=press;
                 }
                 int chosen=Profile==4?lastProfile:Profile;double compressed=chosen==1?.89:chosen==2?.94:chosen==3?.86:chosen==6?.92:chosen==8?.93:.96;
-                if(chosen==7){Move(press,ScaleTransform.ScaleXProperty,down&&Full?.88:1,down?76:225);Move(press,ScaleTransform.ScaleYProperty,down&&Full?.98:1,down?76:225);}
-                else Scale(press,down&&Full?compressed:1,down?76:225,!down&&chosen==1);
+                int rate=Quality==EffectField.HighRefresh?RateFor(button):0;
+                if(chosen==7){Move(press,ScaleTransform.ScaleXProperty,down&&Full?.88:1,down?76:225,false,rate);Move(press,ScaleTransform.ScaleYProperty,down&&Full?.98:1,down?76:225,false,rate);}
+                else Scale(press,down&&Full?compressed:1,down?76:225,!down&&chosen==1,rate);
             };
             button.PreviewMouseLeftButtonDown+=delegate{change(true);};
             button.PreviewMouseLeftButtonUp+=delegate{if(press!=null)change(false);};
@@ -267,8 +301,9 @@ namespace Xingyu {
             child.RenderTransformOrigin=new Point(.5,.55);child.RenderTransform=group;
             Action<bool> step=delegate(bool active){
                 bool lift=active&&Full;
-                Scale(scale,lift?target:1,lift?230:175,lift);
-                Move(shift,TranslateTransform.YProperty,lift?-1.8:0,190);
+                int rate=Quality==EffectField.HighRefresh?RateFor(control):0;
+                Scale(scale,lift?target:1,lift?230:175,lift,rate);
+                Move(shift,TranslateTransform.YProperty,lift?-1.8:0,190,false,rate);
             };
             control.MouseEnter+=delegate{step(true);};control.MouseLeave+=delegate{step(false);};
         }
@@ -278,7 +313,7 @@ namespace Xingyu {
             if(!busy||!Full){rotate.BeginAnimation(RotateTransform.AngleProperty,null);rotate.Angle=0;return;}
             if(rotate.HasAnimatedProperties)return;
             var spin=new DoubleAnimation(0,360,TimeSpan.FromMilliseconds(1200)){RepeatBehavior=RepeatBehavior.Forever};
-            Timeline.SetDesiredFrameRate(spin,30);
+            Timeline.SetDesiredFrameRate(spin,Quality==EffectField.HighRefresh?RateFor(target):30);
             rotate.BeginAnimation(RotateTransform.AngleProperty,spin);
         }
     }

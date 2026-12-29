@@ -15,7 +15,7 @@ namespace Xingyu {
         }
         internal const int MaxBursts=8;
         readonly List<Burst> bursts=new List<Burst>(MaxBursts);
-        readonly DispatcherTimer timer;
+        readonly FramePacer timer;
         readonly Func<Prefs> prefs;
         readonly Func<double> now;
         int sequence;
@@ -38,12 +38,12 @@ namespace Xingyu {
         public DockMotionLayer(Func<Prefs> p,Func<double> clock=null){
             prefs=p;now=clock??(()=>Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency);
             IsHitTestVisible=false;Focusable=false;ClipToBounds=true;
-            timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(1000d/60)};
+            timer=new FramePacer();
             timer.Tick+=delegate{Advance(now());};
             IsVisibleChanged+=delegate{if(!IsVisible)Clear();};
         }
         internal int Count {get{return bursts.Count;}}
-        internal bool Running {get{return timer.IsEnabled;}}
+        internal bool Running {get{return timer.Running;}}
         internal static int SelectStyle(int value,int n){return value==4?1+(n%3+3)%3:Math.Max(0,Math.Min(3,value));}
         internal static bool Allowed(Prefs p,bool full){
             return p!=null&&full&&p.DockPlayStyle>0&&p.DockPlayStrength>0&&p.Has(Fx.Dock)&&p.Strength(Fx.Dock)>0;
@@ -58,8 +58,8 @@ namespace Xingyu {
             double t=now();frame=t;
             bursts.Add(new Burst{Center=center,Style=SelectStyle(p.DockPlayStyle,n),Seed=n%6,Click=click,Start=t,
                 Duration=click?.82:.43,Strength=p.DockPlayStrength*.01*p.Strength(Fx.Dock)*.01});
-            timer.Interval=TimeSpan.FromMilliseconds(1000d/(p.Quality<=2?30:60));
-            if(!timer.IsEnabled)timer.Start();
+            bool high=p.Quality==EffectField.HighRefresh;
+            timer.Start(high?Motion.RateFor(this):p.Quality<=2?30:60,high);
             InvalidateVisual();
         }
         internal void Advance(double t){

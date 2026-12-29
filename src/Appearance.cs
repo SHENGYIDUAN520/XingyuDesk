@@ -110,24 +110,66 @@ namespace Xingyu {
             });
             startTheme.Name="StartupRandomThemeSwitch";
             startTheme.ToolTip="Windows 每次新登录自动切换主题；同一次登录中重启软件不会重复切换";
-            var appearanceTools=UI.Row(UI.T("开机随机主题",12.5,UI.Soft),UI.Margin(startTheme,7,0,13),
-                SmallLink("进入特效中心",()=>Navigate("特效中心")));
-            Section("外观与动效",appearanceTools,0,8);
+            var appearanceTools=UI.Row(UI.T("登录时随机切换主题",12.5,UI.Soft),UI.Margin(startTheme,9,0,0));
+            Section("选择主题",appearanceTools,0,8);
             var themes=new UniformGrid{Columns=4,Margin=new Thickness(-5,0,-5,6)};
             for(int i=0;i<UI.Themes.Length;i++){
                 int choice=new[]{3,1,2,0,4,5,6,7}[i];bool selected=P.Theme==choice;
-                var art=new Swatch{Scheme=choice,Height=90,IsHitTestVisible=false};
+                var art=new Swatch{Scheme=choice,Height=76,IsHitTestVisible=false};
                 var marker=UI.Size(UI.Box(selected?UI.G(UI.Check,11,"#11213C"):null,selected?"#F3FFFFFF":"#221D254A",10,0,"#B2E2F5FF"),19,19);
                 var name=UI.T(UI.Themes[choice],15,UI.White,true);
                 name.Foreground=UI.ThemeIsLight(choice)&&choice!=3?UI.Paint(UI.ThemeTitle(choice)):Brushes.White;
                 var caption=UI.T(UI.ThemeCaptions[choice],11,UI.White);caption.Foreground=UI.ThemeIsLight(choice)&&choice!=3?UI.Paint(UI.Alpha(UI.ThemeTitle(choice),190)):UI.Paint(UI.Alpha(Colors.White,215));var inside=UI.Layers(art,UI.Margin(UI.Row(marker,UI.Margin(UI.Col(name,caption),9)),12));
                 var btn=UI.Btn(inside,()=>ChangeAppearance(choice,P.MotionLevel),UI.Themes[choice]+(selected?"  ·  当前主题":""));
-                btn.BorderThickness=new Thickness(2);btn.BorderBrush=UI.B(selected?"#DAF3FF":"#374B6A");btn.Padding=new Thickness(2);
+                btn.Name="ThemeChoice"+choice;
+                btn.BorderThickness=new Thickness(2);btn.BorderBrush=selected?UI.Paint(UI.Parse(UI.AccentHex)):Brushes.Transparent;btn.Padding=new Thickness(2);
                 UI.Animate(btn,marker,1.19);
                 themes.Children.Add(UI.Margin(btn,5,0,5,6));
             }
             content.Children.Add(themes);
-            content.Children.Add(UI.Margin(GlassControls(),0,0,0,9));
+            content.Children.Add(GlassControls());
+        }
+        int lastLaunchStyle;
+        void MotionSettings(){
+            var enable=Switch(P.AppLaunchAnimation,"应用启动动画",delegate{
+                P.AppLaunchAnimation=!P.AppLaunchAnimation;
+                if(!P.AppLaunchAnimation)hub.StopLaunchCue();
+                hub.Save();Rebuild(true);
+            });
+            enable.Name="AppLaunchToggle";
+            var shuffle=Switch(P.AppLaunchStyle==3,"随机轮换启动动画",delegate{
+                if(P.AppLaunchStyle==3)P.AppLaunchStyle=lastLaunchStyle;
+                else {lastLaunchStyle=P.AppLaunchStyle;P.AppLaunchStyle=3;}
+                hub.Save();Rebuild(true);
+            });
+            shuffle.Name="LaunchShuffle";
+            var play=UI.LabelBtn(UI.Launch,"播放预览",delegate{
+                if(!Motion.Full||!P.AppLaunchAnimation){Toast("请先开启应用启动动画和完整动效");return;}
+                if(!hub.Demo)hub.PreviewLaunchCue();
+            },true);
+            play.Name="PlayLaunchPreview";
+            var controls=UI.Row(UI.T("随机轮换",12.5,UI.Soft),UI.Margin(shuffle,8,0,17),
+                UI.T("启用",12.5,UI.Soft),UI.Margin(enable,8,0,16),play);
+            Section("应用启动动画",controls,0,9);
+            var gallery=new UniformGrid{Columns=6,Margin=new Thickness(-4,0,-4,0)};
+            foreach(int choice in LaunchCue.Choices){
+                int style=choice;bool on=P.AppLaunchStyle==style;
+                var sample=new LaunchSample(style);
+                var text=UI.Center(UI.T(LaunchCue.Styles[style],12.5,on?UI.Blue:UI.Ink,true));
+                var tile=UI.Btn(UI.Col(sample,UI.Margin(text,0,3,0,9)),delegate{
+                    lastLaunchStyle=P.AppLaunchStyle=style;hub.Save();Rebuild(true);
+                },"选择"+LaunchCue.Styles[style],"#192A44");
+                tile.MouseEnter+=delegate{sample.Play();};
+                tile.GotKeyboardFocus+=delegate{sample.Play();};
+                tile.Name="LaunchChoice"+style;tile.Height=128;tile.Padding=new Thickness(5,0,5,0);
+                tile.BorderBrush=on?UI.Paint(UI.Parse(UI.AccentHex)):UI.B("#304260");
+                if(on)tile.BorderThickness=new Thickness(1.8);
+                gallery.Children.Add(UI.Margin(tile,4,0,4));
+            }
+            content.Children.Add(gallery);
+            string current=!P.AppLaunchAnimation?"启动动画已关闭":!Motion.Full?"完整动效开启后才播放启动动画":
+                P.AppLaunchStyle==3?"随机轮换已开启，每轮六款，连续两次不会重复":"已选择「"+LaunchCue.Styles[P.AppLaunchStyle]+"」";
+            content.Children.Add(UI.Margin(UI.T(current+"。悬停预览，点击固定风格。",12,UI.Soft),2,9,0,12));
             var buttons=UI.Row();
             for(int i=0;i<UI.Levels.Length;i++){
                 int level=i;var option=Filter(UI.Levels[i],(P.Quality==0?2:P.MotionLevel)==i,()=>ChangeAppearance(P.Theme,level));
@@ -136,7 +178,6 @@ namespace Xingyu {
             string note=!SystemParameters.ClientAreaAnimation?"Windows 已关闭动画，当前使用静态界面":
                 P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，星空和湖面在前台缓缓流动":
                 P.MotionLevel==1?"保留短暂淡入淡出，停止位移、放大和场景循环":"立即切换页面，保留按钮高亮与键盘焦点";
-            content.Children.Add(GroupPanel(SettingRow(UI.Star,"动画效果",note,buttons)));
             Button profile=null;
             profile=UI.LabelBtn(UI.Down,Motion.Profiles[Motion.NormalizeProfile(P.GlobalMotionStyle)],delegate{
                 var m=new ContextMenu();
@@ -147,22 +188,12 @@ namespace Xingyu {
                 }
                 UI.Open(m,profile);
             });
-            content.Children.Add(UI.Margin(GroupPanel(
-                SettingRow(UI.Star,"全局过渡风格","8 款动效，打开、收起、退出与弹窗；随机不连续重复",profile),
-                SettingRow(UI.Clock,"动画速度","数值越高，过渡越短",RangeControl("全局动画速度",P.GlobalMotionSpeed,60,160,v=>{P.GlobalMotionSpeed=v;UI.ApplyLook(P);QueueLook();},"%")),
-                SettingRow(UI.Launch,"预览窗口过渡","立即播放当前进入动画",UI.LabelBtn(UI.Launch,"播放预览",delegate{Motion.WindowIn(shell);}))),0,9,0,0));
-            Button launchStyle=null;
-            launchStyle=UI.LabelBtn(UI.Down,LaunchCue.Styles[Math.Max(0,Math.Min(3,P.AppLaunchStyle))],delegate{
-                var menu=new ContextMenu();
-                for(int i=0;i<LaunchCue.Styles.Length;i++){
-                    int n=i;menu.Items.Add(UI.Item(LaunchCue.Styles[n],P.AppLaunchStyle==n?UI.Check:null,delegate{P.AppLaunchStyle=n;hub.Changed(null);}));
-                }
-                UI.Open(menu,launchStyle);
-            });
-            content.Children.Add(UI.Margin(GroupPanel(
-                SettingRow(UI.Launch,"应用启动动画","打开外部应用时的短暂图标流光；不延迟启动",Switch(P.AppLaunchAnimation,"应用启动动画",delegate{P.AppLaunchAnimation=!P.AppLaunchAnimation;if(!P.AppLaunchAnimation)hub.StopLaunchCue();hub.Changed(null);})),
-                SettingRow(UI.Star,"启动动画风格","光环、星尘、聚合或随机；仅完整动效时启用",launchStyle),
-                SettingRow(UI.Launch,"预览应用启动","体验动画，不会真的打开其他软件",UI.LabelBtn(UI.Launch,"播放预览",delegate{hub.PreviewLaunchCue();}))),0,9,0,0));
+            content.Children.Add(GroupPanel(
+                SettingRow(UI.Launch,"启动动画大小","相对图标和光效尺寸，自动避让屏幕边界",RangeControl("启动动画大小",P.AppLaunchScale,80,150,v=>{P.AppLaunchScale=v;QueueLook();})),
+                SettingRow(UI.Star,"全局动画",note,buttons),
+                SettingRow(UI.Apps,"窗口过渡","打开、收起、退出和弹窗时播放",UI.Row(profile,UI.Margin(UI.LabelBtn(UI.Launch,"预览",delegate{Motion.WindowIn(shell);}),9))),
+                SettingRow(UI.Clock,"动画速度","数值越高，窗口过渡与启动动画越快",RangeControl("全局动画速度",P.GlobalMotionSpeed,60,160,v=>{P.GlobalMotionSpeed=v;UI.ApplyLook(P);QueueLook();},"%"))));
+            content.Children.Add(UI.Margin(UI.End(SmallLink("前往特效中心调整刷新率",()=>Navigate("特效中心"))),0,6));
         }
     }
 }

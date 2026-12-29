@@ -281,7 +281,7 @@ namespace Xingyu {
             Check(!Motion.Enabled&&!Atmosphere.Allowed(p,false,false,true),"global off disables interaction and desktop motion");
             p.Quality=2;UI.ApplyLook(p);
             Check(EffectField.Fps(0)==0&&EffectField.Fps(1)==15&&EffectField.Fps(2)==24&&EffectField.Fps(3)==36,"quality frame limits");
-            foreach(Fx key in new[]{Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles,Fx.Silk}){
+            foreach(Fx key in new[]{Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles,Fx.Silk,Fx.Rain,Fx.Bubbles}){
                 p.FxMask=(int)key;var scene=new EffectField(p,false,1);
                 scene.Still(.4);var before=Pixels(Paint(scene,356,174));scene.Still(2.3);
                 var after=Pixels(Paint(scene,356,174));
@@ -338,7 +338,7 @@ namespace Xingyu {
                 h.P.Accent="#B72F65";h.P.GlassOpacity=64;h.P.Blur=48;
                 foreach(int n in new[]{0,1,2,4,5,6,7}){var m=UI.Material(h.P,n);m.Glass=false;m.Accent="#AB42CD";m.Opacity=98;m.Blur=0;}
                 h.P.AudioStyle=2;h.P.GlobalMotionSpeed=60;
-                UI.ApplyLook(h.P);w.Navigate("设置");layout();
+                UI.ApplyLook(h.P);w.TabForTest(1);layout();
                 var expected=h.P.Clone();
                 if(theme==3){expected.Accent="#2562D6";expected.GlassOpacity=82;expected.Blur=24;}
                 else{
@@ -375,7 +375,7 @@ namespace Xingyu {
                 var hover=((SolidColorBrush)Application.Current.Resources["XYNavHover"]).Color;
                 Check(quiet.A<hover.A&&quiet.R==hover.R&&quiet.G==hover.G&&quiet.B==hover.B,"theme "+t+" sidebar scrollbar follows accent with lower idle contrast");
             }
-            h.P.Theme=3;UI.ApplyLook(h.P);w.Navigate("设置");layout();
+            h.P.Theme=3;UI.ApplyLook(h.P);w.TabForTest(1);layout();
             var opener=LogicalTreeHelper.FindLogicalNode(root,"CustomColorPickerButton") as Button;
             Check(opener!=null&&opener.IsEnabled,"custom accent opens visual picker from settings");
             string before=h.P.Accent;var other=UI.Material(h.P,5).Accent;
@@ -396,6 +396,7 @@ namespace Xingyu {
             foreach(var hex in new[]{"#FFFFFF","#000000","#FF0000","#00FF00","#0000FF","#35C1B5","#CDE0F2"}){
                 var c=UI.Parse(hex);var hsv=ColorPicker.ToHsv(c);Check(ColorPicker.Hsv(hsv[0],hsv[1],hsv[2])==c,"HSV round-trip "+hex);
             }
+            w.TabForTest(0);layout();
             var hideSwitch=LogicalTreeHelper.FindLogicalNode(root,"HideOnLaunchSwitch") as Button;
             bool originalHide=h.P.HideOnLaunch;
             Check(hideSwitch!=null&&hideSwitch.IsEnabled,"auto collapse after app launch switch is easily accessible in settings");
@@ -404,12 +405,14 @@ namespace Xingyu {
             hideSwitch=LogicalTreeHelper.FindLogicalNode(root,"HideOnLaunchSwitch") as Button;
             hideSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(h.P.HideOnLaunch==originalHide,"auto collapse switch can restore original choice");
+            w.TabForTest(3);layout();
             var islandSwitch=LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch") as Button;
             Check(islandSwitch!=null&&!h.P.IslandEnabled,"island switch is present in settings");
             islandSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(h.P.IslandEnabled&&h.Island==null&&h.P.IslandMedia,"demo can toggle island without opening a real window");
             ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandSwitch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(!h.P.IslandEnabled,"island switch can restore original choice");
+            w.TabForTest(1);layout();
             var startupSwitch=LogicalTreeHelper.FindLogicalNode(root,"StartupRandomThemeSwitch") as Button;
             int savedTheme=h.P.Theme;
             Check(startupSwitch!=null&&startupSwitch.IsEnabled,"startup random theme switch exists in settings");
@@ -418,10 +421,10 @@ namespace Xingyu {
             startupSwitch=LogicalTreeHelper.FindLogicalNode(root,"StartupRandomThemeSwitch") as Button;
             startupSwitch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
             Check(!h.P.RandomThemeOnLogin&&h.P.Theme==savedTheme,"turning off startup shuffle preserves active look");
-            w.Navigate("设置");layout();
+            w.Navigate("分类管理");layout();
             var mainBar=w.MainScrollForTest.Template.FindName("PART_VerticalScrollBar",w.MainScrollForTest) as System.Windows.Controls.Primitives.ScrollBar;
             Check(w.MainScrollForTest.ScrollableHeight>100&&mainBar!=null&&mainBar.ActualWidth<=8.5&&mainBar.Style==Application.Current.FindResource("MainScrollBar"),
-                "right settings content uses matching slim scrollbar");
+                "long category manager content uses matching slim scrollbar");
             var mainThumb=mainBar.Template.FindName("mainDrag",mainBar) as System.Windows.Controls.Primitives.Thumb;
             var pill=mainThumb==null?null:mainThumb.Template.FindName("pill",mainThumb) as Border;
             Check(pill!=null&&pill.ActualWidth<=3.5,"main scrollbar idle pill is three DIP wide");
@@ -577,7 +580,7 @@ namespace Xingyu {
                 "offline check does not falsely claim latest");
         }
         static void More(){
-            StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();
+            StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();StudioChecks();
             InstanceChecks();LoginChecks();ShelfChecks();IslandChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();ReleaseChecks();StoreChecks();WatcherChecks();DeltaChecks();
         }
     }

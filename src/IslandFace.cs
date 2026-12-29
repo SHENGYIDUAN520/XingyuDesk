@@ -95,7 +95,7 @@ namespace Xingyu {
                 e.Handled=true;Expand(!Expanded);
             };
             hover.Tick+=delegate{hover.Stop();Expand(Capsule.IsMouseOver);};
-            LayoutFace(false);
+            UpdateTrack(null);LayoutFace(false);
         }
         void Arm(bool inside){
             hover.Stop();
@@ -242,14 +242,18 @@ namespace Xingyu {
             Pause.IsEnabled=!busy&&Playing&&track.CanPause;
             Resume.IsEnabled=!busy&&track!=null&&track.Allows(IslandCommand.Play);
         }
-        internal void Expand(bool value){
+        internal void Expand(bool value,bool animate=true){
             hover.Stop();if(Expanded==value||disposed)return;
-            Expanded=value;LayoutFace(true);
+            Expanded=value;LayoutFace(animate);
         }
         void Resize(DependencyProperty key,double value,bool animate){
             double from=(double)Capsule.GetValue(key);
             Capsule.BeginAnimation(key,null);Capsule.SetValue(key,value);
-            if(animate&&Motion.Enabled&&from!=value)Capsule.BeginAnimation(key,Motion.Tween(from,value,Expanded?230:190));
+            if(animate&&Motion.Enabled&&from!=value){
+                var transition=Motion.Tween(from,value,Expanded?230:190);
+                if(Motion.Quality==EffectField.HighRefresh)Motion.Pace(transition,Motion.RateFor(this));
+                Capsule.BeginAnimation(key,transition);
+            }
         }
         void LayoutFace(bool animate){
             var show=Playing?(Expanded?music:miniMusic):(Expanded?expanded:mini);
@@ -263,7 +267,7 @@ namespace Xingyu {
         }
         public void AnimateWaves(){
             bool run=!disposed&&Playing&&!Expanded&&Motion.Full&&IsVisible;
-            int rate=!run?0:Motion.Quality==EffectField.HighRefresh?60:24;
+            int rate=!run?0:Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):24;
             if(rate==waveRate)return;
             waveRate=rate;
             for(int i=0;i<waves.Length;i++){

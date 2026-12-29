@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
+[assembly: AssemblyVersion("1.2.4.0")]
+[assembly: AssemblyFileVersion("1.2.4.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -64,7 +64,7 @@ namespace Xingyu {
         public int Theme=0, MotionLevel=0, GlassOpacity=82, Blur=24, Quality=2;
         public int GlobalMotionStyle=1, GlobalMotionSpeed=100;
         public bool AppLaunchAnimation=true;
-        public int AppLaunchStyle=3;
+        public int AppLaunchStyle=3,AppLaunchScale=100;
         public bool RandomThemeOnLogin=false;
         public string ThemeLoginKey="";
         public List<int> ThemeShuffle=new List<int>();
@@ -121,7 +121,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.2.3";
+        public const string Brand="星屿桌面", Version="1.2.4";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

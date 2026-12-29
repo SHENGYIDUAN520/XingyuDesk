@@ -129,43 +129,63 @@ namespace Xingyu {
             }
             public void Dispose(){output.Write((byte)59);output.Dispose();}
         }
+        static TextBlock Label(string text){
+            return new TextBlock{Text=text,Foreground=Brushes.White,FontFamily=UI.Han,FontSize=14,
+                FontWeight=FontWeights.DemiBold,VerticalAlignment=VerticalAlignment.Bottom,
+                HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,0,15)};
+        }
+        static List<BitmapSource> LaunchGallery(){
+            const int width=936,height=182;
+            var row=new System.Windows.Controls.Primitives.UniformGrid{Columns=6,
+                Background=new LinearGradientBrush(UI.Parse("#0B1530"),UI.Parse("#202450"),24)};
+            var panels=new List<LaunchCuePanel>();
+            foreach(int style in LaunchCue.Choices){
+                var cue=new LaunchCuePanel(Icons.Image(Icons.Logo,54),style,UI.Parse("#619AFF"),false);
+                cue.VerticalAlignment=VerticalAlignment.Top;
+                var cell=UI.Layers(cue,Label(LaunchCue.Styles[style]));
+                panels.Add(cue);row.Children.Add(cell);
+            }
+            var frames=new List<BitmapSource>();
+            for(int n=0;n<38;n++){
+                for(int i=0;i<panels.Count;i++)panels[i].Frame((n-i*1.9)/27d);
+                frames.Add(Render(row,width,height));
+            }
+            return frames;
+        }
         static List<BitmapSource> Demos(){
-            const int w=936,h=222,tw=294,th=186,frames=80;
-            var sky=new Grid{Background=new SolidColorBrush(UI.Parse("#101B32"))};
+            const int width=936,height=340,tw=294,th=148,frames=64;
+            var sky=new Canvas{Background=new SolidColorBrush(UI.Parse("#101B32"))};
             var slides=new List<EffectField>();var loops=new List<EffectField>();
-            string[] titles={"冬日飞雪","樱花飘落   ×   萤火森林","极光幻彩   ×   星海幻梦"};
-            string[] bottoms={"#416393","#5D3867","#215075"};
-            string[] tops={"#14294F","#242042","#0A173E"};
-            Fx[] modes={Fx.Snow,Fx.Petals|Fx.Fireflies,Fx.Aurora|Fx.Stars|Fx.Trail|Fx.Ripple|Fx.Burst};
-            for(int i=0;i<3;i++){
-                var p=new Prefs{Quality=2,Theme=3,Density=58,FxOpacity=96,FxMask=(int)modes[i],ParticleColor=new[]{"#B1EBFF","#FFB6D9","#80E6FF"}[i]};
-                foreach(Fx key in new[]{Fx.Aurora,Fx.Snow,Fx.Fireflies,Fx.Petals,Fx.Stars})p.Strengths[key.ToString()]=91;
-                var container=new Grid{Width=tw,Height=th,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(18+i*303,0,0,0)};
-                var back=new Border{CornerRadius=new CornerRadius(17),Background=new LinearGradientBrush(UI.Parse(tops[i]),UI.Parse(bottoms[i]),35)};
-                container.Children.Add(back);
+            for(int i=0;i<SceneRecipe.All.Length;i++){
+                var recipe=SceneRecipe.All[i];
+                var p=new Prefs{Quality=EffectField.HighRefresh,FxMask=0};
+                recipe.Apply(p);
+                if(i==0)p.FxMask|=(int)Atmosphere.Interactive;
+                var container=new Grid{Width=tw,Height=th};
+                Canvas.SetLeft(container,15+i%3*306);Canvas.SetTop(container,15+i/3*162);
+                container.Children.Add(new SceneArt(i,true));
                 var a=new EffectField(p,true,1+i);var b=new EffectField(p,true,1+i);
                 slides.Add(a);loops.Add(b);
                 container.Children.Add(a);container.Children.Add(b);
-                container.Children.Add(new Border{Background=new LinearGradientBrush(UI.Parse("#000D163B"),UI.Parse("#B10A1537"),90),CornerRadius=new CornerRadius(0,0,17,17),Height=89,VerticalAlignment=VerticalAlignment.Bottom});
-                var caption=new TextBlock{Text=titles[i],Foreground=Brushes.White,FontFamily=UI.Han,FontSize=15,FontWeight=FontWeights.DemiBold,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(19,0,0,17)};
-                container.Children.Add(caption);
-                container.Children.Add(new Border{CornerRadius=new CornerRadius(17),BorderBrush=new SolidColorBrush(UI.Parse("#434CB9FF")),BorderThickness=new Thickness(1)});
+                container.Children.Add(new Border{Background=new LinearGradientBrush(UI.Parse("#000D163B"),UI.Parse("#DA0A122D"),90),
+                    CornerRadius=new CornerRadius(0,0,9,9),Height=70,VerticalAlignment=VerticalAlignment.Bottom});
+                container.Children.Add(Label(recipe.Name));
                 sky.Children.Add(container);
             }
             var imgs=new List<BitmapSource>();
             for(int n=0;n<frames;n++){
                 double t=n*.05;
-                double fade=Math.Min(1,Math.Max(0,(n-66)/14d));fade=fade*fade*(3-2*fade);
-                for(int i=0;i<3;i++){
+                double fade=Math.Min(1,Math.Max(0,(n-52)/12d));fade=fade*fade*(3-2*fade);
+                for(int i=0;i<slides.Count;i++){
                     var a=slides[i];var b=loops[i];
                     a.Opacity=1-fade;b.Opacity=fade;
-                    if(n>=13&&n<43&&i==2){
-                        double k=(n-13)/29d;
-                        a.Pointer(new Point(44+k*194,98-35*Math.Sin(k*3.9)),n==31);
+                    if(n>=7&&n<37&&i==0){
+                        double k=(n-7)/29d;
+                        a.Pointer(new Point(45+k*194,75-32*Math.Sin(k*3.9)),n==25);
                     }
                     a.Step(.05);a.Still(t+.3);b.Still(t+.3-frames*.05);
                 }
-                imgs.Add(Render(sky,w,h));
+                imgs.Add(Render(sky,width,height));
             }
             return imgs;
         }
@@ -204,6 +224,7 @@ namespace Xingyu {
             Folder=previewPath;
             var frames=Enumerable.Range(0,66).Select(i=>Read(Path.Combine(Folder,"frames","frame-"+i.ToString("000")+".png"))).ToList();
             Save("dock",frames,4);
+            Save("launch",LaunchGallery(),4);
             Save("scenes",Demos(),5);
         }
     }

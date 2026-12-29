@@ -206,11 +206,26 @@ namespace Xingyu {
         readonly Brush[] fill=new Brush[PaletteSteps],halo=new Brush[PaletteSteps],caps=new Brush[PaletteSteps];
         bool cycle;double phase;internal int PalettePhase{get{return (int)phase;}}
         readonly DispatcherTimer pulse=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(33)};
+        readonly FramePacer smooth=new FramePacer();
         AudioSpectrum feed; bool alive; int style=-1; double sensitivity=1;
         public bool Connected{get{return feed!=null&&feed.Connected;}}
         internal static bool Allowed(Prefs p,bool fullscreen,bool saving,bool motion){return p.AudioBars&&p.Quality>0&&p.MotionLevel<2&&!fullscreen&&!saving&&motion;}
         internal static double TopInset(bool enabled,int height){return enabled?Math.Max(28,Math.Max(18,Math.Min(80,height))+6):28;}
-        public AudioStrip(){IsHitTestVisible=false;Focusable=false;Configure(0,100);pulse.Tick+=delegate{if(feed!=null)ShowLevels(feed.Levels);};}
+        public AudioStrip(){
+            IsHitTestVisible=false;Focusable=false;Configure(0,100);
+            pulse.Tick+=delegate{
+                if(feed==null||smooth.Running)return;
+                var levels=feed.Levels;
+                if(Motion.Full&&Motion.Quality==EffectField.HighRefresh&&levels.Any(v=>v>=.025))
+                    smooth.Start(Motion.RateFor(this),true);
+                else ShowLevels(levels);
+            };
+            smooth.Tick+=delegate(double dt){
+                if(feed==null||!Motion.Full||Motion.Quality!=EffectField.HighRefresh){smooth.Stop();return;}
+                ShowLevels(feed.Levels,false,dt);
+                if(!visual.Any(v=>v>0)&&!peak.Any(v=>v>0))smooth.Stop();
+            };
+        }
         // A color cycle moves within each style's own palette, not one shared rainbow.
         static readonly Color[][] palettes=new[]{
             new[]{"#B7F5FF","#66D8FF","#4D94F3","#B9DFFF","#EAFBFF","#83D9F2","#B7F5FF"}.Select(UI.Parse).ToArray(),
@@ -248,27 +263,35 @@ namespace Xingyu {
         public void SetActive(bool enable){
             if(alive==enable)return;alive=enable;
             if(enable){feed=new AudioSpectrum();pulse.Start();}
-            else{pulse.Stop();if(feed!=null)feed.Dispose();feed=null;Clear();}
+            else{pulse.Stop();smooth.Stop();if(feed!=null)feed.Dispose();feed=null;Clear();}
+        }
+        internal void FollowScreen(int hz){
+            if(smooth.Running&&Motion.Full&&Motion.Quality==EffectField.HighRefresh)smooth.Start(hz,true);
         }
         internal double PeakAt(int n){return peak[n];}
         internal double CurrentAt(int n){return visual[n];}
-        internal void ShowLevels(double[] levels,bool immediate=false){
+        internal void ShowLevels(double[] levels,bool immediate=false,double elapsed=.033){
             bool changed=false;
+            double steps=Math.Max(.001,Math.Min(.13,elapsed))/.033;
+            double attack=1-Math.Pow(.28,steps),release=1-Math.Pow(.76,steps);
             for(int n=0;n<visual.Length;n++){
                 double raw=n<levels.Length?Math.Max(0,Math.Min(1,levels[n])):0;
                 double v=raw<.025?0:Math.Min(1,Math.Pow(raw,1.22)*sensitivity),old=visual[n],before=peak[n];
-                visual[n]=immediate?v:old+(v-old)*(v>old?.72:.24);
-                if(visual[n]<.012)visual[n]=0;
+                visual[n]=immediate?v:old+(v-old)*(v>old?attack:release);
+                // A small first rise at 240 Hz must accumulate instead of being
+                // reset by the silence threshold on every frame.
+                if(v==0&&visual[n]<.012)visual[n]=0;
                 if(immediate){peak[n]=visual[n];hold[n]=0;}
                 else if(visual[n]>=peak[n]){peak[n]=visual[n];hold[n]=.18;}
-                else if(hold[n]>0)hold[n]-=.033;
-                else peak[n]=Math.Max(visual[n],peak[n]-.038);
+                else if(hold[n]>0)hold[n]-=.033*steps;
+                else peak[n]=Math.Max(visual[n],peak[n]-.038*steps);
                 if(peak[n]<.015)peak[n]=0;
-                changed|=Math.Abs(old-visual[n])>.002||Math.Abs(before-peak[n])>.002;
+                changed|=Math.Abs(old-visual[n])>.0002||Math.Abs(before-peak[n])>.0002||
+                    (old>.025)!=(visual[n]>.025)||(before>.06)!=(peak[n]>.06);
             }
             // Do not spin the palette or render anything when the spectrum is silent.
             if(cycle&&!immediate&&(visual.Any(v=>v>=.025)||peak.Any(v=>v>=.025))){
-                int previous=PalettePhase;phase=(phase+.85)%PaletteSteps;changed|=previous!=PalettePhase;
+                int previous=PalettePhase;phase=(phase+.85*steps)%PaletteSteps;changed|=previous!=PalettePhase;
             }
             if(changed||immediate)InvalidateVisual();
         }

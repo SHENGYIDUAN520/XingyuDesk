@@ -28,6 +28,7 @@ namespace Xingyu {
         bool wasDesktop,wasPlaced;
         Rect work;
         System.Drawing.Rectangle monitorArea;
+        int monitorRate;
         double designedWidth,designedHeight,bottom,topInset=28;
         delegate void WinEventProc(IntPtr hook,uint kind,IntPtr window,int objectId,int childId,uint thread,uint time);
         [DllImport("user32.dll",SetLastError=true)]static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,WinEventProc proc,uint process,uint thread,uint flags);
@@ -145,6 +146,8 @@ namespace Xingyu {
             if(hub.Demo||designedWidth<1)return;
             var screen=Displays.ScreenFor(hub.P.Display,false);
             monitorArea=screen.WorkingArea;
+            monitorRate=EffectField.Fps(EffectField.HighRefresh,Displays.RefreshRate(screen));
+            if(audioStrip!=null)audioStrip.FollowScreen(monitorRate);
             double dpi=Displays.Scale(screen);
             work=new Rect(monitorArea.Left/dpi,monitorArea.Top/dpi,monitorArea.Width/dpi,monitorArea.Height/dpi);
             FitToWidth(work.Width);
@@ -280,9 +283,9 @@ namespace Xingyu {
                 }else{
                     int ms=a>0?155:256;
                     // Spring only on return. A BackEase on entry would overshoot the limit.
-                    Motion.Scale(c.Zoom,scale,ms,a==0);
-                    Motion.Move(c.Lift,TranslateTransform.YProperty,y,ms,a==0);
-                    Motion.Fade(c.Halo,a,ms);Motion.Fade(c.Line,a,ms);
+                    Motion.Scale(c.Zoom,scale,ms,a==0,monitorRate);
+                    Motion.Move(c.Lift,TranslateTransform.YProperty,y,ms,a==0,monitorRate);
+                    Motion.Fade(c.Halo,a,ms,monitorRate);Motion.Fade(c.Line,a,ms,monitorRate);
                 }
             }
         }
@@ -293,6 +296,7 @@ namespace Xingyu {
             int i=0;
             foreach(var c in cells){
                 var a=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+                Motion.Pace(a,monitorRate);
                 int wait=45*i++;
                 double growth,lift;Limits(c,out growth,out lift);
                 a.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(wait))));
@@ -314,12 +318,12 @@ namespace Xingyu {
         void Follow(object sender,MouseEventArgs e){
             if(!Motion.Full||lights==null||!hub.P.Has(Fx.Shine))return;
             double x=e.GetPosition(surface).X;
-            if(!tracking){tracking=true;lightX.X=x-74;Motion.Fade(lights,hub.P.Strength(Fx.Shine)*.01,180);}
+            if(!tracking){tracking=true;lightX.X=x-74;Motion.Fade(lights,hub.P.Strength(Fx.Shine)*.01,180,monitorRate);}
             else if(Math.Abs((double)lightX.GetAnimationBaseValue(TranslateTransform.XProperty)+74-x)>2)
-                Motion.Move(lightX,TranslateTransform.XProperty,x-74,128);
+                Motion.Move(lightX,TranslateTransform.XProperty,x-74,128,false,monitorRate);
         }
         void Leave(){
-            tracking=false;if(lights!=null)Motion.Fade(lights,0,250);PointAt(-1);
+            tracking=false;if(lights!=null)Motion.Fade(lights,0,250,monitorRate);PointAt(-1);
         }
         static Border Divider(double size){
             var line=UI.Size(UI.Rule(true,"#509EB9EE",11),1,size-2);
@@ -365,7 +369,7 @@ namespace Xingyu {
                     bounce.KeyFrames.Add(new DiscreteDoubleKeyFrame(current,KeyTime.FromTimeSpan(TimeSpan.Zero)));
                     bounce.KeyFrames.Add(new EasingDoubleKeyFrame(Math.Min(0,current+7),KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(78)),Motion.Ease()));
                     bounce.KeyFrames.Add(new EasingDoubleKeyFrame(rest,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(285)),Motion.Ease()));
-                    cell.Lift.BeginAnimation(TranslateTransform.YProperty,bounce);
+                    Motion.Pace(bounce,monitorRate);cell.Lift.BeginAnimation(TranslateTransform.YProperty,bounce);
                 };
                 UI.Context(b,()=>hub.AppMenu(entry));rail.Children.Add(b);
             }

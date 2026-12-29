@@ -257,16 +257,22 @@ namespace Xingyu {
             }finally{layer.Clear();}
         }
         static void LaunchCueProbe(){
-            var previous=UI.Look;var p=new Prefs{Theme=3,AppLaunchAnimation=true,AppLaunchStyle=0,Quality=2};UI.ApplyLook(p);
+            var previous=UI.Look;var p=new Prefs{Theme=3,AppLaunchAnimation=true,AppLaunchStyle=0,Quality=4};UI.ApplyLook(p);
             using(var cue=new LaunchCue()){
                 try{
                     var foreground=GetForegroundWindow();
                     Check(cue.Show(p,null)&&cue.Active!=null&&cue.Active.IsProtected,"launch cue opens protected and noninteractive");
                     Check(GetForegroundWindow()==foreground,"launch cue does not activate or steal focus");
                     var own=cue.Active;Pump(70);
+                    Check(own.FrameRate==Motion.RateFor(own),"launch cue targets the selected monitor refresh");
                     p.AppLaunchStyle=1;Check(cue.Show(p,null)&&own.Finished&&cue.Active!=own,"new launch cue replaces old window");
                     p.AppLaunchStyle=2;Check(cue.Show(p,null),"energy cue shows");
                     Check(Until(()=>cue.Active==null,1700),"launch cue auto closes with no remaining window");
+                    foreach(int style in new[]{4,5,6}){
+                        p.AppLaunchStyle=style;p.AppLaunchScale=style==4?80:style==5?100:150;
+                        Check(cue.Show(p,null)&&cue.Active.IsProtected&&Until(()=>cue.Active==null,1700),"high refresh launch style completes "+style);
+                    }
+                    Check(GetForegroundWindow()==foreground,"launch style changes preserve foreground window");
                 }finally{UI.ApplyLook(previous);}
             }
         }
@@ -283,13 +289,13 @@ namespace Xingyu {
             var cueCanvas=cuePanel.Children[1] as System.Windows.Controls.Canvas;
             Check(cuePanel.Width==144&&cuePanel.Height==144&&cueCanvas!=null&&cueCanvas.Children.Count==1&&cueCanvas.Children[0] is System.Windows.Controls.Image,"launch cue is compact and contains only icon and art, no text");
             var frames=new System.Collections.Generic.List<byte[]>();
-            for(int n=0;n<3;n++){
+            foreach(int n in LaunchCue.Choices){
                 var art=new LaunchCueArt(n,UI.Parse("#46CFE3"),false);art.Frame(.20);
                 var bmp=Paint(art,144,144);var a=new byte[144*144*4];bmp.CopyPixels(a,144*4,0);
                 art.Frame(.48);bmp=Paint(art,144,144);var b=new byte[144*144*4];bmp.CopyPixels(b,144*4,0);
                 Check(!a.SequenceEqual(b),"launch cue style "+n+" animates distinct actual pixels");frames.Add(b); Check(b[3]==0&&b[(144*144-1)*4+3]==0,"launch cue transparent corners "+n);
             }
-            Check(!frames[0].SequenceEqual(frames[1])&&!frames[1].SequenceEqual(frames[2])&&!frames[0].SequenceEqual(frames[2]),"three launch cue effects render differently");
+            Check(frames.Count==6&&frames.SelectMany((f,i)=>frames.Skip(i+1).Select(other=>!f.SequenceEqual(other))).All(value=>value),"all six launch cue effects render differently");
         }
         static void GlobalMotionProbe(){
             var h=new Hub(true);Populate(h);
