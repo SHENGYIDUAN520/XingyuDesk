@@ -74,6 +74,12 @@ namespace Xingyu {
             return length>0&&DesktopClass(buf.ToString(0,length));
         }
         public static bool DesktopActive(){return DesktopSurface(GetForegroundWindow());}
+        internal static bool EnteredDesktop(ref IntPtr previous){
+            var current=GetForegroundWindow();
+            if(current==previous)return false;
+            previous=current;
+            return DesktopSurface(current);
+        }
         static bool OwnsDesktopView(IntPtr h,uint shellPid){
             if(h==IntPtr.Zero||!IsWindowVisible(h)||!DesktopSurface(h))return false;
             uint pid;GetWindowThreadProcessId(h,out pid);

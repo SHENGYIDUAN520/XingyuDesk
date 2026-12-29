@@ -18,9 +18,10 @@ namespace Xingyu {
         readonly AudioStrip audioStrip;
         DockMotionLayer playMotion;
         readonly DispatcherTimer check;
+        readonly DispatcherTimer observe;
         readonly DispatcherTimer settle;
         readonly WinEventProc onForeground;
-        IntPtr foregroundHook;
+        IntPtr foregroundHook,observedForeground;
         bool queued;
         DateTime settleUntil;
         IntPtr hwnd;
@@ -67,10 +68,17 @@ namespace Xingyu {
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;hub.ToggleDock();}};
             check=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(850)};
             check.Tick+=delegate{WatchDesktop();EnsureVisible();};
+            // Show Desktop can change foreground without delivering a WinEvent.
+            // Only compare HWNDs on the fast path. Keep audio and screen checks slow.
+            observe=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(32)};
+            observe.Tick+=delegate{
+                if(Motion.Suspended){observe.Stop();return;}
+                if(Displays.EnteredDesktop(ref observedForeground))QueueRepair();
+            };
             settle=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(16)};
             settle.Tick+=delegate{
                 if(!IsVisible||hub.Ending||!hub.P.Dock||!Displays.DesktopActive()||DateTime.UtcNow>=settleUntil){settle.Stop();return;}
-                EnsureVisible();
+                RestorePlacement(true);
             };
             onForeground=ForegroundChanged;
             IsVisibleChanged+=delegate{
@@ -80,20 +88,22 @@ namespace Xingyu {
             Closed+=delegate{StopMonitoring();hwnd=IntPtr.Zero;};
         }
         void WatchDesktop(){
+            if(!Motion.Suspended&&!observe.IsEnabled)observe.Start();
             if(foregroundHook!=IntPtr.Zero)return;
             // The process raising EVENT_SYSTEM_FOREGROUND on Win+D is not always
             // Explorer. Observe only this event and verify the desktop at delivery.
             foregroundHook=SetWinEventHook(3,3,IntPtr.Zero,onForeground,0,0,0);
         }
         public void StopMonitoring(){
-            check.Stop();settle.Stop();
+            check.Stop();observe.Stop();settle.Stop();
+            observedForeground=IntPtr.Zero;
             if(playMotion!=null)playMotion.Clear();
             if(audioStrip!=null)audioStrip.SetActive(false);
             if(foregroundHook!=IntPtr.Zero)UnhookWinEvent(foregroundHook);
             foregroundHook=IntPtr.Zero;
         }
         void ForegroundChanged(IntPtr hook,uint kind,IntPtr window,int objectId,int childId,uint thread,uint time){
-            if(hook==foregroundHook&&Displays.DesktopActive())QueueRepair();
+            if(hook==foregroundHook&&Displays.EnteredDesktop(ref observedForeground))QueueRepair();
         }
         void QueueRepair(){
             if(queued||hub.Ending||Dispatcher.HasShutdownStarted)return;
@@ -124,8 +134,8 @@ namespace Xingyu {
             if(!IsVisible){Show();wasPlaced=false;PreviewMotion();}
             Position();
             if(!wasPlaced&&hwnd!=IntPtr.Zero){
-                wasDesktop=Displays.AboveDesktop(hwnd);
-                if(!wasDesktop)SetWindowPos(hwnd,new IntPtr(1),0,0,0,0,0x0013);
+                if(!Displays.AboveDesktop(hwnd))SetWindowPos(hwnd,new IntPtr(1),0,0,0,0,0x0013);
+                wasDesktop=Displays.DesktopActive();
                 wasPlaced=true;
             }
         }
@@ -165,14 +175,17 @@ namespace Xingyu {
         void UpdateAudio(){
             if(audioStrip!=null)audioStrip.SetActive(IsVisible&&!hub.Ending&&hub.P.Dock&&AudioStrip.Allowed(hub.P,Displays.Fullscreen(),Displays.PowerSaving||Motion.Suspended,SystemParameters.ClientAreaAnimation));
         }
+        void RestorePlacement(bool desktop){
+            if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
+            if(desktop&&!IsFrontAtCenter())Displays.AboveDesktop(hwnd);
+        }
         void EnsureVisible(bool foregroundEvent=false){
-            UpdateAudio();
             if(!IsVisible||hwnd==IntPtr.Zero||!hub.P.Dock||hub.Ending)return;
             bool desktop=Displays.DesktopActive();
-            if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
+            RestorePlacement(desktop);
+            UpdateAudio();
             if(desktop&&monitorArea!=Displays.ScreenFor(hub.P.Display,false).WorkingArea)Position();
             bool returned=desktop&&(foregroundEvent||!wasDesktop);
-            if(desktop&&!IsFrontAtCenter())Displays.AboveDesktop(hwnd);
             wasDesktop=desktop;
             if(returned&&hub.Air!=null)hub.Air.DesktopShown();
         }
