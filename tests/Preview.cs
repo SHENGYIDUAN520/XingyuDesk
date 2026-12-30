@@ -187,14 +187,18 @@ namespace Xingyu {
                         while(!feed.Connected&&sw.ElapsedMilliseconds<5000)System.Threading.Thread.Sleep(50);
                         bool connected=feed.Connected;bool signal=false;
                         for(int n=0;n<20&&connected;n++){signal|=feed.Levels.Any(x=>x>.1);System.Threading.Thread.Sleep(50);}
-                        Console.WriteLine("Playback endpoint connected="+connected+", active audio="+signal);return connected?0:3;
+                        Console.WriteLine("Playback endpoint connected="+connected+", level mode="+feed.MeterOnly+", active audio="+signal);return connected?0:3;
                     }
                 }
                 render=args.Contains("render");
                 if(render)Directory.CreateDirectory(target);
                 Files.Data=Path.Combine(target,"isolated-"+Guid.NewGuid().ToString("N"));
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-                if(args.Contains("studio-preview")){UI.Start();StudioPreview();app.Shutdown();return 0;}
+                if(args.Contains("scene-real-probe")){UI.Start();SceneRealProbe(args.Contains("stress"));app.Shutdown();return 0;} if(args.Contains("studio-preview")){UI.Start();StudioPreview();app.Shutdown();return 0;}
+                if(args.Contains("folder-preview")){UI.Start();DockFolderPreview();app.Shutdown();return 0;}
+                if(args.Contains("folder-checks")){UI.Start();GroupedDockChecks();app.Shutdown();return 0;}
+                if(args.Contains("folder-demo")){UI.Start();DockDemo();app.Shutdown();return 0;}
+                if(args.Contains("folder-probe")){UI.Start();DockFolderProbe();app.Shutdown();return 0;}
                 if(args.Contains("clock-probe")){UI.Start();ClockProbe();app.Shutdown();return 0;}
                 if(args.Contains("studio-checks")){UI.Start();StudioChecks();app.Shutdown();return 0;}
                 if(args.Contains("island-probe")){UI.Start();IslandNativeChecks();app.Shutdown();return 0;}

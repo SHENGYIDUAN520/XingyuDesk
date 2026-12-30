@@ -135,7 +135,7 @@ namespace Xingyu {
                     Pump(10300);
                     Check(window.IsVisible&&IslandHit(window,180,20),"island reappears after the ten-second title-bar grace period");
                 }finally{window.Shutdown();}
-                IslandCommands(h);
+                IslandCommands(h);RecoveryWindow(h);
             }
         }
         static void IslandSizeChecks(){
@@ -175,7 +175,7 @@ namespace Xingyu {
             }
         }
         static void IslandChecks(){
-            IslandThemeChecks();IslandSeekChecks();IslandSizeChecks();IslandV2Checks();
+            IslandThemeChecks();IslandSeekChecks();IslandSizeChecks();IslandV2Checks();RecoveryChecks();
             Check(Displays.Inactive(1,0,0)==true&&Displays.Inactive(1,4,1)==true&&Displays.Inactive(1,0,1)==false&&
                 Displays.Inactive(2,0,0)==null&&Displays.Inactive(1,0,-1)==null,
                 "locked startup and disconnect block media until an interactive session is available");
@@ -242,6 +242,14 @@ namespace Xingyu {
                             Math.Abs(VisualTreeHelper.GetDpi(c).DpiScaleX-scale)>.001)
                             throw new InvalidOperationException("Island not centered at "+percent+"% "+b);
                         if(expand&&face.Playing){
+                            var left=face.Previous.TransformToAncestor(face).TransformBounds(new Rect(face.Previous.RenderSize));
+                            var middle=face.Pause.TransformToAncestor(face).TransformBounds(new Rect(face.Pause.RenderSize));
+                            var right=face.Next.TransformToAncestor(face).TransformBounds(new Rect(face.Next.RenderSize));
+                            var source=face.SwitchSource.TransformToAncestor(face).TransformBounds(new Rect(face.SwitchSource.RenderSize));
+                            Check(Math.Abs((left.Left+right.Right)/2-(b.Left+b.Right)/2)<=1&&
+                                Math.Abs((middle.Left+middle.Right)/2-(b.Left+b.Right)/2)<=1&&
+                                source.Right<left.Left&&left.Right<middle.Left&&middle.Right<right.Left&&b.Contains(source),
+                                "centered transport and separate source picker at DPI "+percent+"%");
                             foreach(var button in new[]{face.Previous,face.Pause,face.Next}){
                                 var targetRect=button.TransformToAncestor(face).TransformBounds(new Rect(button.RenderSize));
                                 if(!b.Contains(targetRect)||targetRect.Width<34||targetRect.Height<30)
@@ -272,7 +280,8 @@ namespace Xingyu {
                     FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Opacity=.94,Width=360,TextAlignment=TextAlignment.Center};
                 Canvas.SetLeft(head,x);Canvas.SetTop(head,26);root.Children.Add(head);
                 foreach(bool expanded in new[]{false,true}){
-                    var face=new IslandFace(null,null);face.UpdateTrack(i==0?paused:song);face.UpdateStatus(now,14,47);face.Expand(expanded);
+                    var face=new IslandFace(null,null);face.UpdateTrack(i==0?paused:song);
+                    face.Expand(expanded,false);face.UpdateStatus(now,14,47);ExampleStats(face);
                     Canvas.SetLeft(face,x);Canvas.SetTop(face,expanded?134:68);root.Children.Add(face);
                 }
             }

@@ -97,6 +97,7 @@ namespace Xingyu {
         }
         public void StopMonitoring(){
             check.Stop();observe.Stop();settle.Stop();
+            DockPopup.CloseFor(this);
             observedForeground=IntPtr.Zero;
             if(playMotion!=null)playMotion.Clear();
             if(audioStrip!=null)audioStrip.SetActive(false);
@@ -194,7 +195,7 @@ namespace Xingyu {
         }
         public object Measurement(){
             return new {visible=IsVisible,shown=IsWindowVisible(hwnd),minimized=IsIconic(hwnd),desktopActive=Displays.DesktopActive(),hit=IsFrontAtCenter(),watching=foregroundHook!=IntPtr.Zero,
-                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.Pins.Count,topmost=Topmost,audioEnabled=hub.P.AudioBars,audioConnected=audioStrip!=null&&audioStrip.Connected};
+                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.DockSlots.Count,topmost=Topmost,audioEnabled=hub.P.AudioBars,audioConnected=audioStrip!=null&&audioStrip.Connected,audioMeter=audioStrip!=null&&audioStrip.MeterOnly};
         }
         ContextMenu DockMenu() {
             var menu=new ContextMenu();
@@ -343,11 +344,12 @@ namespace Xingyu {
             var display=Fit(UI.Btn(UI.Center(hub.P.DockLabels? (FrameworkElement)UI.Row(game,UI.Margin(UI.T("游戏",14,"#F0EBFF",true),7)):game),delegate{hub.Show("游戏库");},"打开游戏库"),hub.P.DockLabels?81:unit,inside);
             UI.Animate(display,game,1.19);row.Children.Add(display);
             row.Children.Add(Divider(size));
-            var pins=hub.Pins;
+            var pins=hub.DockSlots;
+            var drag=new DockDrag(hub);
             var rail=UI.Row();pinRow=rail;rail.Background=Brushes.Transparent;
             foreach(var e in pins) {
                 var entry=e;var cell=new Cell();
-                var img=UI.Center(UI.AppIcon(e,size));
+                var img=UI.Center(DockPopup.Icon(e,size));
                 var move=new TransformGroup();move.Children.Add(cell.Zoom);move.Children.Add(cell.Lift);
                 img.RenderTransformOrigin=new Point(.5,.5);img.RenderTransform=move;
                 var halo=UI.Box(null,null,20);halo.Margin=new Thickness(1,7,1,7);
@@ -357,8 +359,12 @@ namespace Xingyu {
                 cell.Halo=halo;cell.Line=line;cells.Add(cell);
                 // Fractional DPI can give a fixed-height Grid an implicit layout clip.
                 // Give the glyph the full safe height instead of cropping its transform.
-                var layers=UI.Layers(halo,img,line);layers.IsHitTestVisible=false;
-                var b=Fit(UI.Btn(layers,delegate{hub.Launch(entry);},e.Title(hub.P)),unit,bar-4);
+                var marker=DockDrag.Marker();
+                var layers=UI.Layers(halo,img,line,marker);layers.IsHitTestVisible=false;
+                Button b=null;
+                b=Fit(UI.Btn(layers,delegate{hub.OpenSlot(entry,b,true);},entry.Description(hub.P)+"  ·  拖动排序，右键管理"),unit,bar-4);
+                b.Name="ShelfPin"+(cells.Count-1);
+                drag.Attach(entry,b,b,marker);
                 b.VerticalContentAlignment=VerticalAlignment.Stretch;
                 cell.Glyph=img;cell.Slot=b;
                 b.PreviewMouseLeftButtonUp+=delegate{
@@ -371,7 +377,7 @@ namespace Xingyu {
                     bounce.KeyFrames.Add(new EasingDoubleKeyFrame(rest,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(285)),Motion.Ease()));
                     Motion.Pace(bounce,monitorRate);cell.Lift.BeginAnimation(TranslateTransform.YProperty,bounce);
                 };
-                UI.Context(b,()=>hub.AppMenu(entry));rail.Children.Add(b);
+                UI.Context(b,()=>hub.SlotMenu(entry));rail.Children.Add(b);
             }
             rail.MouseMove+=delegate(object o,MouseEventArgs e){PointAt(e.GetPosition(rail).X);};
             rail.MouseLeave+=delegate{PointAt(-1);};

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -99,7 +100,8 @@ namespace Xingyu {
         void PlaybackChanged(Session sender,PlaybackInfoChangedEventArgs args){Interlocked.Exchange(ref dirty,1);}
         Session cached;
         IslandTrack details;
-        DateTime expires;
+        readonly Stopwatch clock=Stopwatch.StartNew();
+        double expires;
         int revision,loaded;
         const uint CoverLimit=2*1024*1024;
         static async Task<BitmapSource> Thumbnail(IRandomAccessStreamReference thumbnail){
@@ -200,7 +202,10 @@ namespace Xingyu {
                     try{manager.SessionsChanged+=SessionsChanged;}catch{}
                     try{manager.CurrentSessionChanged+=CurrentChanged;}catch{}
                 }
-                var current=manager.GetCurrentSession();
+                Session current=null;
+                // The default can disappear between two calls, while the
+                // other sessions remain perfectly usable.
+                try{current=manager.GetCurrentSession();}catch{}
                 var live=new List<Session>();
                 var choices=new List<IslandSource>();
                 var states=new List<GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
@@ -260,20 +265,28 @@ namespace Xingyu {
                         track.Seek=ticks=>SeekTo(selected,version,range,ticks);
                     }
                 }catch{}
-                if(details==null||version!=loaded||DateTime.UtcNow>=expires){
+                if(details==null||version!=loaded||clock.Elapsed.TotalSeconds>=expires){
                     var next=new IslandTrack();
+                    bool fresh=false;
                     try{
                         var meta=await WindowsRead.Result(selected.TryGetMediaPropertiesAsync()).ConfigureAwait(false);
                         next.Title=IslandTrack.Clean(meta.Title);
                         next.Artist=IslandTrack.Clean(meta.Artist);
                         if(next.Artist=="")next.Artist=IslandTrack.Clean(meta.AlbumArtist);
-                        next.Cover=await Thumbnail(meta.Thumbnail).ConfigureAwait(false);
+                        // Some players do not signal track changes. Recheck the
+                        // text periodically without decoding identical art forever.
+                        if(details!=null&&version==loaded&&details.Title==next.Title&&details.Artist==next.Artist){
+                            next.Item=details.Item;
+                            next.Cover=details.Cover;
+                        }
+                        if(next.Cover==null)next.Cover=await Thumbnail(meta.Thumbnail).ConfigureAwait(false);
+                        fresh=true;
                     }catch{}
-                    // Periodic artwork refreshes must not interrupt a drag on the same song.
-                    if(details!=null&&version==loaded&&details.Title==next.Title&&details.Artist==next.Artist)
-                        next.Item=details.Item;
-                    details=next;loaded=version;
-                    expires=DateTime.UtcNow.AddSeconds(next.Title==""?4:20);
+                    // A transient timeout on this exact item should not clear
+                    // the cover or cancel a drag. Never reuse it after a change.
+                    if(fresh||details==null||version!=loaded)details=next;
+                    loaded=version;
+                    expires=clock.Elapsed.TotalSeconds+(!fresh||details.Title==""?4:20);
                 }
                 track.Item=details.Item;track.Title=details.Title;track.Artist=details.Artist;track.Cover=details.Cover;
                 if(version!=Volatile.Read(ref revision))track.Seek=null;

@@ -54,16 +54,16 @@ namespace Xingyu {
         }
         int pinsTab;
         void Pins(){
-            var pins=hub.Pins;
+            var pins=hub.DockSlots;
             var heading=UI.Columns(0,-1,0);
             UI.Place(heading,UI.T("管理启动栏",24.5,UI.White,true));
-            UI.Place(heading,UI.Margin(UI.T("已固定 "+pins.Count+" / 12",12.5,UI.Soft),13,5),1);
+            UI.Place(heading,UI.Margin(UI.T("已用 "+pins.Count+" / 12",12.5,UI.Soft),13,5),1);
             UI.Place(heading,SmallLink("返回设置",()=>OpenSettings(0),UI.Back),2);
             content.Children.Add(UI.Margin(heading,0,2,0,12));
             var tabs=new System.Windows.Controls.Primitives.UniformGrid{Columns=3};
             for(int i=0;i<3;i++){
                 int choice=i;
-                var button=Segment(new[]{"外观与交互","音频律动","固定与排序"}[i],pinsTab==i,delegate{pinsTab=choice;Rebuild(false);},
+                var button=Segment(new[]{"外观与交互","音频律动","分组与排序"}[i],pinsTab==i,delegate{pinsTab=choice;Rebuild(false);},
                     new[]{UI.Desktop,"\uE189",UI.Pin}[i]);
                 button.Name="DockTab"+i;tabs.Children.Add(button);
             }
@@ -140,49 +140,12 @@ namespace Xingyu {
             }
             sync();content.Children.Add(row);
             content.Children.Add(GroupPanel(
-                SettingRow("\uE189","显示音频律动条","播放声音时显示 48 段频谱，静音自动隐藏",Switch(P.AudioBars,"显示音频律动条",delegate{P.AudioBars=!P.AudioBars;hub.Changed(null);})),
+                SettingRow("\uE189","显示音频律动条","播放时显示 48 段律动，静音自动隐藏",Switch(P.AudioBars,"显示音频律动条",delegate{P.AudioBars=!P.AudioBars;hub.Changed(null);})),
                 SettingRow("\uE790","循环变色","播放时在所选配色内流动，静音时停住",Switch(P.AudioCycle,"循环变色",delegate{P.AudioCycle=!P.AudioCycle;hub.Changed(null);})),
                 SettingRow(UI.Apps,"律动条高度","自动留出空间，避免遮挡启动栏图标",RangeControl("律动条高度",P.AudioHeight,18,80,v=>{P.AudioHeight=v;sync();QueueLook();}," px")),
                 SettingRow(UI.Sort,"律动条宽度","相对于玻璃启动栏的宽度",RangeControl("律动条宽度",P.AudioWidth,35,100,v=>{P.AudioWidth=v;sync();QueueLook();})),
                 SettingRow(UI.Refresh,"律动灵敏度","放大或减弱频谱反应",RangeControl("律动灵敏度",P.AudioSensitivity,50,200,v=>{P.AudioSensitivity=v;sync();QueueLook();}))));
-            content.Children.Add(UI.Margin(UI.T("上方为模拟频谱。开启后仅在本机分析播放声音，不录音、不使用麦克风。",12,UI.Soft),2,12));
-        }
-        void PinOrder(){
-            var pins=hub.Pins;
-            Button pick=null;
-            pick=UI.LabelBtn(UI.Plus,"添加到启动栏",delegate{
-                var m=new ContextMenu();
-                foreach(string cat in new[]{Groups.Game}.Concat(hub.Cats)){
-                    var list=hub.Visible.Where(e=>e.Group(P)==cat&&!e.Pinned(P)).ToArray();if(list.Length==0)continue;
-                    var sub=UI.Item(cat,UI.Symbol(cat),null,UI.ColorFor(cat));
-                    foreach(Entry e in list){
-                        var app=e;
-                        var item=UI.Item(e.Title(P),null,()=>hub.Pin(app));item.Icon=UI.AppIcon(e,17);
-                        ((TextBlock)item.Header).MaxWidth=235;sub.Items.Add(item);
-                    }
-                    m.Items.Add(sub);
-                }
-                if(m.Items.Count==0){Toast("所有可用入口都已固定");return;}
-                UI.Open(m,pick);
-            });
-            pick.IsEnabled=pins.Count<12;
-            Section("排列顺序",pick,0,10);
-            if(pins.Count==0){Empty("尚未固定应用","点「添加到启动栏」选择入口。",UI.Pin);return;}
-            var rows=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Margin=new Thickness(-5,0,-5,0)};
-            foreach(var e in pins){
-                Entry app=e;int i=pins.IndexOf(e);
-                var left=UI.IconBtn(UI.Back,"向左移",()=>hub.MovePin(app,-1),30);
-                var right=UI.IconBtn(UI.Right,"向右移",()=>hub.MovePin(app,1),30);
-                var remove=UI.IconBtn(UI.Unpin,"从启动栏移除",()=>hub.Pin(app),30);
-                left.IsEnabled=i>0;right.IsEnabled=i<pins.Count-1;
-                var row=UI.Columns(37,45,-1,0);
-                UI.Place(row,UI.Center(UI.Num((i+1).ToString("00"),12,UI.Mute)));
-                UI.Place(row,UI.Center(UI.AppIcon(app,28)),1);UI.Place(row,UI.Margin(UI.T(e.Title(P),13.5,UI.Ink,true),9,0,7),2);
-                UI.Place(row,UI.Row(left,UI.Margin(right,7,0,17),remove),3);
-                row.Height=56;rows.Children.Add(UI.Margin(UI.Box(UI.Margin(row,6,0,13),"#192A44",12,0,"#304260"),5,0,5,8));
-            }
-            content.Children.Add(rows);
-            content.Children.Add(UI.Margin(UI.T("按编号从左到右排列。也可在应用或游戏上右键选择固定。",12,UI.Soft),1,7));
+            content.Children.Add(UI.Margin(UI.T("预览使用示例数据。Wallpaper Engine 运行时只读系统输出电平，平时显示频谱。仅本机处理，不录音、不使用麦克风。",12,UI.Soft),2,12));
         }
         UIElement LoginSetting(){
             LoginMode current=hub.Demo?LoginMode.Normal:Startup.Mode;
@@ -437,7 +400,7 @@ namespace Xingyu {
                     if(!hub.DesktopHidden&&!P.Dock){P.Dock=true;hub.Reload();}
                     hub.ToggleDesktop();
                 })),
-                SettingRow(UI.Pin,"底部启动栏",(P.Dock?"已开启":"已收起")+"   ·   "+hub.Pins.Count+" 个固定入口   ·   图标大小、悬停动画与音频律动",SmallLink("管理启动栏",()=>Navigate("启动栏")))));
+                SettingRow(UI.Pin,"底部启动栏",(P.Dock?"已开启":"已收起")+"   ·   "+hub.DockSlots.Count+" 个固定入口   ·   图标大小、悬停动画与音频律动",SmallLink("管理启动栏",()=>Navigate("启动栏")))));
             if(!String.IsNullOrWhiteSpace(hub.LastWarning))content.Children.Add(UI.Margin(UI.T(hub.LastWarning,12,UI.Yellow),2,9));
         }
         void AppSettings(){
@@ -459,12 +422,67 @@ namespace Xingyu {
                 SettingRow(UI.List,"安装清单","按名称、版本或发布者搜索",SmallLink("查看清单",()=>Navigate("安装清单")))));
             if(hub.Data.Issues.Count>0)content.Children.Add(UI.Margin(UI.T("同步遇到 "+hub.Data.Issues.Count+" 个问题，可在扫描目录中查看。",12,UI.Yellow),2,12));
         }
+        Button ProfileAction(string name,string label,string glyph,Action callback,bool primary=false){
+            var b=UI.LabelBtn(glyph,label,callback,primary);b.Name=name;b.IsEnabled=!hub.Demo;return b;
+        }
+        void ExportAppearance(){
+            if(hub.Demo)return;
+            var dialog=new Microsoft.Win32.SaveFileDialog{Title="导出星屿外观配置",Filter="星屿外观配置|*.xingyu.json",
+                DefaultExt=PortableSettings.Extension,AddExtension=true,OverwritePrompt=true,
+                FileName="星屿外观-"+DateTime.Now.ToString("yyyyMMdd")};
+            if(dialog.ShowDialog(this)!=true)return;
+            try{PortableSettings.Export(dialog.FileName,P);Toast("外观配置已导出，可在另一台电脑导入");}
+            catch(Exception ex){Files.Log("导出外观",ex);Toast("未能导出外观配置："+(ex is IOException?ex.Message:"请确认保存位置可写"));}
+        }
+        void ImportAppearance(bool undo){
+            if(hub.Demo)return;
+            string path=undo?PortableSettings.LatestBackup():null;
+            if(!undo){
+                var dialog=new Microsoft.Win32.OpenFileDialog{Title="导入星屿外观配置",Filter="星屿外观配置|*.xingyu.json",CheckFileExists=true,Multiselect=false};
+                if(dialog.ShowDialog(this)!=true)return;
+                path=dialog.FileName;
+            }
+            if(String.IsNullOrEmpty(path)){Toast("暂无可恢复的外观备份");return;}
+            bool persisted=false;
+            try{
+                Prefs incoming=PortableSettings.Load(path);
+                string title=undo?"恢复上一次外观":"导入外观配置";
+                string detail="主题："+UI.Themes[incoming.Theme]+"   ·   动效："+(incoming.Quality==0||incoming.MotionLevel==2?"关闭":"开启")+
+                    "   ·   灵动岛："+(incoming.IslandEnabled?"开启":"关闭")+"\n原外观会自动备份，本机应用、固定入口、扫描路径与系统启动设置不变。";
+                if(!Prompt.Confirm(this,title,"将替换当前主题、动效、音频律动和灵动岛等便携外观设置。",detail,undo?"恢复":"应用配置",false))return;
+                Prefs next;
+                if(!PortableSettings.Apply(P,incoming,BootTheme.CurrentLoginKey(),out next)){Toast("配置未能保存，原外观未更改");return;}
+                hub.P=next;persisted=true;
+                UI.ApplyLook(P);
+                if(hub.Air!=null)hub.Air.Configure();
+                hub.Reload();
+                Toast(undo?"已恢复外观配置":"外观配置已应用");
+            }catch(Exception ex){Files.Log("导入外观",ex);Toast(persisted?"配置已保存，部分窗口刷新失败，重新打开星屿桌面即可应用":ex is InvalidDataException?ex.Message:"无法读取或保存该外观配置，原设置未更改");}
+        }
+        bool appearanceBackupOpen;
+        void AppearanceBackupSettings(){
+            var back=SmallLink("返回维护",delegate{appearanceBackupOpen=false;Rebuild(false);},UI.Back);back.Name="CloseAppearanceBackup";
+            Section("外观备份与迁移",back,0,8);
+            var export=ProfileAction("ExportAppearance","导出配置",UI.External,ExportAppearance,true);
+            var import=ProfileAction("ImportAppearance","导入配置",UI.Folder,()=>ImportAppearance(false));
+            var undo=ProfileAction("UndoAppearance","恢复上次",UI.Back,()=>ImportAppearance(true));
+            undo.IsEnabled=!hub.Demo&&PortableSettings.LatestBackup()!=null;
+            content.Children.Add(GroupPanel(
+                SettingRow(UI.External,"导出便携配置","保存 .xingyu.json 文件，可在另一台电脑使用",export),
+                SettingRow(UI.Folder,"导入便携配置","确认后即时应用新外观，并自动备份原配置",import),
+                SettingRow(UI.Back,"恢复导入前外观","导入或恢复时会保留上一个外观检查点",undo)));
+            content.Children.Add(UI.Margin(UI.T("包含十套主题的独立材质及配色、动效、粒子、律动条、启动栏布局和灵动岛。",13,UI.Soft),2,12));
+            content.Children.Add(UI.Margin(UI.T("本机应用列表、固定入口、收藏、扫描路径、使用历史、显示器和系统设置不会随配置迁移。",12,UI.Soft),2,10));
+        }
         void Maintenance(){
+            if(appearanceBackupOpen){AppearanceBackupSettings();return;}
             ReleaseSettings();
             Section("本机文件",null,14,6);
+            var migration=UI.LabelBtn(UI.External,"外观迁移",delegate{appearanceBackupOpen=true;Rebuild(false);},true);
+            migration.Name="OpenAppearanceBackup";
             var dirs=UI.Row(UI.LabelBtn(UI.Folder,"程序目录",()=>hub.OpenFolder(Path.GetDirectoryName(Files.Self))),
-                UI.Margin(UI.LabelBtn(UI.Folder,"本机数据",()=>hub.OpenFolder(Files.Data)),9));
-            content.Children.Add(GroupPanel(SettingRow(UI.Folder,"存储位置","备份偏好与应用列表时，请先正常退出程序",dirs)));
+                UI.Margin(UI.LabelBtn(UI.Folder,"本机数据",()=>hub.OpenFolder(Files.Data)),8),UI.Margin(migration,8));
+            content.Children.Add(GroupPanel(SettingRow(UI.Folder,"存储与备份","在不同电脑之间迁移自己的外观配置",dirs)));
             Section("退出与恢复",null,14,6);
             content.Children.Add(GroupPanel(
                 SettingRow(UI.Close,"退出星屿桌面","恢复原图标，保留自启和清爽模式偏好",SmallLink("退出",()=>hub.Quit(false))),

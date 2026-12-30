@@ -25,7 +25,12 @@ namespace Xingyu {
         readonly Grid listing=new Grid{Width=326,Height=154,Margin=new Thickness(0,8,0,0)};
         readonly TextBlock sourceLabel=Text(12,Skin.Text,true);
         int pageIndex;
-        bool deviceFailure,choosing;
+        bool deviceFailure,choosing,mediaFailure;
+        internal void MediaUnavailable(bool unavailable){
+            if(mediaFailure==unavailable)return;
+            mediaFailure=unavailable;
+            if(Page==IslandPage.Players)RebuildList();
+        }
         IslandBattery[] batteries;
         internal bool HasPlayers{get{return track!=null&&track.Sources.Length>0;}}
         internal void ConfigureParts(IslandParts parts){
@@ -229,8 +234,8 @@ namespace Xingyu {
             }else actions.Children.Add(Settings());
             UI.Place(top,actions,2);UI.Place(panel,top);
             if(count==0){
-                string main=!power?"暂无可用播放器":deviceFailure?"暂时无法读取外设":batteries==null?"正在读取蓝牙设备…":"没有已连接的蓝牙设备";
-                string tip=!power?"在支持 Windows 媒体控制的播放器中开始播放":deviceFailure?"请检查蓝牙状态和访问权限":"只显示已连接的设备";
+                string main=!power?(mediaFailure?"系统媒体服务暂不可用":"暂无可用播放器"):deviceFailure?"暂时无法读取外设":batteries==null?"正在读取蓝牙设备…":"没有已连接的蓝牙设备";
+                string tip=!power?(mediaFailure?"星屿会自动重试，时钟和外设仍可使用":"在支持 Windows 媒体控制的播放器中开始播放"):deviceFailure?"请检查蓝牙状态和访问权限":"只显示已连接的设备";
                 var empty=UI.Center(UI.Col(UI.Center(Glyph(power?"\uE702":"\uE8D6",21,Skin.Accent)),
                     UI.Center(UI.Margin(Label(main,13,Skin.Text,true),0,8)),UI.Center(UI.Margin(Label(tip,11.5,Skin.Muted),0,4))));
                 UI.Place(panel,empty,0,2);Grid.SetRowSpan(empty,5);

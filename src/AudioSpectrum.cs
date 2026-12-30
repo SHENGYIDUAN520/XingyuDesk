@@ -46,7 +46,7 @@ namespace Xingyu {
             return result;
         }
     }
-    sealed class AudioSpectrum:IDisposable {
+    sealed partial class AudioSpectrum:IDisposable {
         [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface Devices {
             [PreserveSig]int EnumAudioEndpoints(int flow,uint mask,out IntPtr collection);
@@ -103,7 +103,8 @@ namespace Xingyu {
         readonly Thread worker;
         public bool Connected{get{return connected;}}
         public double[] Levels{get{return latest;}}
-        public AudioSpectrum(){
+        public AudioSpectrum(bool meterOnly=false){
+            forceMeter=meterOnly;
             worker=new Thread(Work){IsBackground=true,Name="Audio spectrum",Priority=ThreadPriority.BelowNormal};
             worker.SetApartmentState(ApartmentState.MTA);worker.Start();
         }
@@ -112,24 +113,19 @@ namespace Xingyu {
         static string Id(Device device){
             IntPtr p;OK(device.GetId(out p));try{return Marshal.PtrToStringUni(p);}finally{Marshal.FreeCoTaskMem(p);}
         }
-        bool Wait(int ms){for(int t=0;t<ms&&!stop;t+=25)Thread.Sleep(Math.Min(25,ms-t));return !stop;}
-        void Work(){
-            while(!stop){
-                try{Run();}
-                catch(Exception e){if(!stop)Files.Log("系统音频律动",e);}
-                finally{connected=false;latest=Silent;}
-                Wait(1200);
-            }
-        }
-        void Run(){
+        void Run(WallpaperAudio engine,bool meter){
             Devices devices=null;Device device=null;Client client=null;Capture capture=null;Volume volume=null;
             IntPtr format=IntPtr.Zero;bool started=false;
+            SpectrumAnalyzer fft=null;byte[] packet=new byte[0];
             try{
                 devices=(Devices)Activator.CreateInstance(Type.GetTypeFromCLSID(EnumeratorId,true));
                 OK(devices.GetDefaultAudioEndpoint(0,1,out device)); // render / multimedia
-                string id=Id(device);object obj;Guid iid=typeof(Client).GUID;
-                OK(device.Activate(ref iid,23,IntPtr.Zero,out obj));client=(Client)obj;
+                string id=Id(device);object obj;Guid iid;
                 try{iid=typeof(Volume).GUID;OK(device.Activate(ref iid,23,IntPtr.Zero,out obj));volume=(Volume)obj;}catch{}
+                if(stop)return;
+                if(meter){ReadPeaks(devices,device,id,volume,engine);return;}
+                iid=typeof(Client).GUID;
+                OK(device.Activate(ref iid,23,IntPtr.Zero,out obj));client=(Client)obj;
                 OK(client.GetMixFormat(out format));
                 int tag=Marshal.ReadInt16(format,0)&65535,channels=Marshal.ReadInt16(format,2)&65535,
                     rate=Marshal.ReadInt32(format,4),align=Marshal.ReadInt16(format,12)&65535,bits=Marshal.ReadInt16(format,14)&65535;
@@ -142,10 +138,10 @@ namespace Xingyu {
                 OK(client.Initialize(0,0x00020000,1000000,0,format,IntPtr.Zero));
                 iid=typeof(Capture).GUID;OK(client.GetService(ref iid,out obj));capture=(Capture)obj;
                 OK(client.Start());started=true;connected=true;
-                var fft=new SpectrumAnalyzer();byte[] packet=new byte[0];
-                var watch=System.Diagnostics.Stopwatch.StartNew();long last=0,nextDevice=0;
+                fft=new SpectrumAnalyzer();
+                var watch=System.Diagnostics.Stopwatch.StartNew();long last=-1000,nextDevice=1800;
                 while(!stop){
-                    uint ready;int drained=0;
+                    uint ready;int drained=0;bool updated=false;
                     while(!stop&&drained++<128){
                         OK(capture.GetNextPacketSize(out ready));if(ready==0)break;
                         IntPtr data;uint frames,flags;ulong pos,time;
@@ -165,25 +161,20 @@ namespace Xingyu {
                                 }
                                 fft.Add(sample);
                             }
-                            last=watch.ElapsedMilliseconds;
+                            last=watch.ElapsedMilliseconds;updated=true;
                         }finally{OK(capture.ReleaseBuffer(frames));}
                     }
-                    if(watch.ElapsedMilliseconds-last>180){fft.Clear();latest=Silent;}
-                    else{
-                        bool muted=false;float gain=1;
-                        if(volume!=null){
-                            try{if(volume.GetMute(out muted)<0)muted=false;float actual;if(volume.GetMasterScalar(out actual)>=0)gain=actual;}catch{}
-                        }
-                        latest=muted||gain<.005?Silent:fft.Measure(rate);
-                    }
+                    if(watch.ElapsedMilliseconds-last>180){
+                        if(latest!=Silent){fft.Clear();latest=Silent;}
+                    }else if(updated)latest=Muted(volume)?Silent:fft.Measure(rate);
                     if(watch.ElapsedMilliseconds>=nextDevice){
-                        nextDevice=watch.ElapsedMilliseconds+1800;Device current=null;
-                        try{OK(devices.GetDefaultAudioEndpoint(0,1,out current));if(Id(current)!=id)break;}finally{Release(current);}
+                        nextDevice=watch.ElapsedMilliseconds+1800;
+                        if(engine.Present()||EndpointChanged(devices,id))break;
                     }
-                    Wait(28);
+                    Wait(updated?28:55);
                 }
-                Array.Clear(packet,0,packet.Length);fft.Clear();
             }finally{
+                Array.Clear(packet,0,packet.Length);if(fft!=null)fft.Clear();
                 if(started)try{client.Stop();}catch{}
                 if(format!=IntPtr.Zero)Marshal.FreeCoTaskMem(format);
                 Release(capture);Release(volume);Release(client);Release(device);Release(devices);
@@ -197,7 +188,7 @@ namespace Xingyu {
             int n=b[offset]|(b[offset+1]<<8)|(b[offset+2]<<16);if((n&0x800000)!=0)n|=unchecked((int)0xFF000000);
             return n/8388608.0;
         }
-        public void Dispose(){stop=true;latest=Silent;}
+        public void Dispose(){lock(wake){stop=true;Monitor.PulseAll(wake);}connected=false;latest=Silent;}
     }
     // One lightweight drawing surface and cached vector brushes. No effects on a full-screen layer.
     sealed class AudioStrip:FrameworkElement,IDisposable {
@@ -205,10 +196,11 @@ namespace Xingyu {
         const int PaletteSteps=144;
         readonly Brush[] fill=new Brush[PaletteSteps],halo=new Brush[PaletteSteps],caps=new Brush[PaletteSteps];
         bool cycle;double phase;internal int PalettePhase{get{return (int)phase;}}
-        readonly DispatcherTimer pulse=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(33)};
+        readonly DispatcherTimer pulse=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(80)};
         readonly FramePacer smooth=new FramePacer();
         AudioSpectrum feed; bool alive; int style=-1; double sensitivity=1;
         public bool Connected{get{return feed!=null&&feed.Connected;}}
+        internal bool MeterOnly{get{return feed!=null&&feed.MeterOnly;}}
         internal static bool Allowed(Prefs p,bool fullscreen,bool saving,bool motion){return p.AudioBars&&p.Quality>0&&p.MotionLevel<2&&!fullscreen&&!saving&&motion;}
         internal static double TopInset(bool enabled,int height){return enabled?Math.Max(28,Math.Max(18,Math.Min(80,height))+6):28;}
         public AudioStrip(){
@@ -216,14 +208,19 @@ namespace Xingyu {
             pulse.Tick+=delegate{
                 if(feed==null||smooth.Running)return;
                 var levels=feed.Levels;
-                if(Motion.Full&&Motion.Quality==EffectField.HighRefresh&&levels.Any(v=>v>=.025))
-                    smooth.Start(Motion.RateFor(this),true);
-                else ShowLevels(levels);
+                bool sound=levels.Any(v=>v>=.025);
+                int ms=sound?33:80;
+                if(pulse.Interval.TotalMilliseconds!=ms)pulse.Interval=TimeSpan.FromMilliseconds(ms);
+                if(sound&&Motion.Full&&Motion.Quality==EffectField.HighRefresh){
+                    pulse.Stop();smooth.Start(Motion.RateFor(this),true);
+                }else if(sound||visual.Any(v=>v>0)||peak.Any(v=>v>0))ShowLevels(levels,false,ms*.001);
             };
             smooth.Tick+=delegate(double dt){
-                if(feed==null||!Motion.Full||Motion.Quality!=EffectField.HighRefresh){smooth.Stop();return;}
+                if(feed==null||!Motion.Full||Motion.Quality!=EffectField.HighRefresh){
+                    smooth.Stop();if(feed!=null)pulse.Start();return;
+                }
                 ShowLevels(feed.Levels,false,dt);
-                if(!visual.Any(v=>v>0)&&!peak.Any(v=>v>0))smooth.Stop();
+                if(!visual.Any(v=>v>0)&&!peak.Any(v=>v>0)){smooth.Stop();pulse.Start();}
             };
         }
         // A color cycle moves within each style's own palette, not one shared rainbow.

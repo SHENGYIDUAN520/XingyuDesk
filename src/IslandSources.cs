@@ -15,7 +15,8 @@ namespace Xingyu {
             if(String.IsNullOrWhiteSpace(source))return false;
             string s=source.ToLowerInvariant().Replace(" ","").Replace("_","").Replace("-","");
             return s.Contains("wallpaperengine")||s.Contains("wallpaper32")||s.Contains("wallpaper64")||
-                s.Contains("webwallpaper")||s.Contains("steam.app.431960")||s=="431960";
+                s.Contains("webwallpaper")||s.Contains("wallpaperservice64")||s.Contains("wallpaperservice32")||
+                s.Contains("steam.app.431960")||s=="steamapp431960"||s=="steam://rungameid/431960"||s=="431960";
         }
         internal static string Display(string id){
             string shortName=IslandTrack.Clean(id);

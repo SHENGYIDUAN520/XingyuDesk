@@ -52,9 +52,9 @@ namespace Xingyu {
     sealed partial class SceneWorker:IDisposable {
         sealed class Plan {
             internal readonly SceneOptions Settings;
-            internal readonly int Fps;
+            internal readonly int Fps,Density;
             internal readonly bool Desktop;
-            internal Plan(SceneOptions settings,int fps,bool desktop){Settings=settings;Fps=fps;Desktop=desktop;}
+            internal Plan(SceneOptions settings,int fps,bool desktop,int density){Settings=settings;Fps=fps;Desktop=desktop;Density=density;}
         }
         readonly IntPtr hwnd;
         readonly Area bounds;
@@ -76,11 +76,11 @@ namespace Xingyu {
             Width=Math.Max(1,(int)Math.Round(area.Width*scale));
             Height=Math.Max(1,(int)Math.Round(area.Height*scale));
         }
-        internal void Update(SceneOptions settings,int fps,bool desktop){
+        internal void Update(SceneOptions settings,int fps,bool desktop,int density=100){
             var old=plan;
-            plan=new Plan(settings,fps,desktop);
+            plan=new Plan(settings,fps,desktop,density);
             if(old!=null)return;
-            Target=fps;Density=settings.Density;
+            Target=fps;Density=Math.Min(settings.Density,density);
             var worker=new Thread(Run){IsBackground=true,Name="XingyuDesk · DXGI "+index,Priority=ThreadPriority.BelowNormal};
             worker.Start();
         }
@@ -104,7 +104,7 @@ namespace Xingyu {
                         }
                         Target=governor.Target;
                         double interval=1d/Target;
-                        batch.Configure(options.Settings,options.Desktop?governor.Density:48);
+                        batch.Configure(options.Settings,Math.Min(options.Density,options.Desktop?governor.Density:48));
                         Density=batch.Density;
                         // A mouse-only scene sleeps until there is something to draw.
                         if(cleared&&batch.BaseCount==0){

@@ -48,7 +48,7 @@ namespace Xingyu {
         bool previewPaused;
         double stageTime=.6;
         readonly List<Prefs> sceneHistory=new List<Prefs>();
-        TextBlock rateText,refreshBadge,effectStatus;
+        TextBlock rateText,refreshBadge,effectStatus,performanceStatus;
         string rateDevice;
         static readonly string[] slices={"环境","天气与鼠标","界面"};
         static readonly Fx[] layers={Fx.Snow,Fx.Stars,Fx.Petals,Fx.Fireflies,Fx.Aurora,Fx.Particles,
@@ -105,13 +105,14 @@ namespace Xingyu {
             if(!SystemParameters.ClientAreaAnimation)return "Windows 动画已关闭";
             if(P.Quality==0||P.MotionLevel==2)return "已关闭动效";
             if(P.MotionLevel==1)return "轻柔模式";
-            if(Motion.Suspended)return "已暂停";
+            if(Motion.Suspended)return hub.Air!=null&&hub.Air.Budget.Label=="游戏保护"?"游戏保护 · 已暂停":"已暂停";
             if(!P.EffectsEnabled)return "仅预览";
             if(P.FxOpacity==0)return "不透明度为零";
             if(((Fx)P.FxMask&Atmosphere.World)==0)return "未选择桌面效果";
             if(Atmosphere.Powered(P)==0)return "图层强度为零";
+            if(hub.Air!=null&&hub.Air.Budget.Frames==0&&hub.Air.Budget.Label=="最大化暂停")return "最大化暂停";
             if(hub.Air!=null&&hub.Air.Fallback)return "兼容渲染";
-            return "桌面已启用";
+            return hub.Air!=null&&hub.Air.Budget.Label!=null?hub.Air.Budget.Label:"桌面已启用";
         }
         static Button Segment(string label,bool active,Action action,string glyph=null){
             var t=UI.T(label,13,active?UI.Blue:UI.Soft,active);
@@ -207,7 +208,7 @@ namespace Xingyu {
             if(refreshBadge!=null)refreshBadge.Text=Displays.RefreshLabel(hz);
             if(rateText==null)return;
             int quality=Motion.Full?P.Quality:0;
-            rateText.Text=quality==0?StateHint():RateLabel(quality,hz);
+            rateText.Text=quality==0?"静态":Displays.RefreshLabel(hz);
             rateText.ToolTip=String.Join("\n",System.Windows.Forms.Screen.AllScreens.Select((s,i)=>{
                 int refresh=Displays.RefreshRate(s);
                 return "显示器 "+(i+1)+"    "+s.Bounds.Width+" × "+s.Bounds.Height+"    "+Displays.RefreshLabel(refresh)+
@@ -215,21 +216,37 @@ namespace Xingyu {
             }));
             if(preview!=null)preview.DisplayChanged(hz);
         }
+        static readonly string[] performanceLabels={"智能","画质优先","节能"};
+        internal void RefreshPerformanceStatus(){
+            if(performanceStatus==null||page!="特效中心")return;
+            if(effectStatus!=null)effectStatus.Text=StateHint();
+            int mode=PerformancePolicy.Normalize(P.PerformanceMode);
+            var budget=hub.Air==null?PerformancePolicy.Select(mode,false,false,0):hub.Air.Budget;
+            string status=budget.Label??"待采样";
+            performanceStatus.Text=Motion.Suspended?"当前："+StateHint():!P.EffectsEnabled?"后台上限 "+PerformancePolicy.Select(mode,false,false,0).Frames+" FPS · 不影响预览":
+                "当前："+status+" · "+budget.Frames+" FPS 上限";
+        }
         FrameworkElement Performance(){
             var motion=SmallLink("全局动画",()=>OpenSettings(2));
             motion.Name="OpenGlobalMotion";
-            var top=UI.Columns(-1,0);UI.Place(top,UI.T("性能与色彩",15,UI.White,true));UI.Place(top,motion,1);
+            var top=UI.Columns(0,-1,0);UI.Place(top,UI.T("性能与色彩",15,UI.White,true));UI.Place(top,motion,2);
             rateText=UI.T("",12.5,UI.Blue,true);rateText.Name="DisplayTiming";
-            var line=UI.Columns(25,-1,0);
-            UI.Place(line,UI.Glyph(UI.Desktop,15,UI.Blue));UI.Place(line,rateText,1);
-            var note=UI.T(Motion.Full?"后台上限 "+RenderBudget.BackgroundMax+" FPS":"静态预览",12,UI.Soft);
-            note.ToolTip="桌面特效逐屏跟随刷新率，最高 "+EffectField.MaxFps+" FPS。其他应用在前台时自动降载。";
-            UI.Place(line,note,2);
-            var timing=UI.Box(line,null,11,11);
-            timing.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),UI.IsLightPalette?18:38));
+            UI.Place(top,UI.Center(rateText),1);
             var colors=ColorOptions(P.ParticleColor,new[]{"#98DFFF","#86FFE1","#FFB4D4","#ABBCFF","#FFD18E"},delegate(string c){P.ParticleColor=c;UpdateFx(true);});
             var palette=UI.Columns(45,-1);
             UI.Place(palette,UI.T("色彩",12.5,UI.Ink,true));UI.Place(palette,UI.End(colors),1);
+            var modes=new UniformGrid{Columns=3};
+            for(int n=0;n<performanceLabels.Length;n++){
+                int chosen=n;
+                var option=Segment(performanceLabels[n],P.PerformanceMode==n,delegate{P.PerformanceMode=chosen;UpdateFx(true);});
+                option.Name="PerformanceMode"+n;option.Padding=new Thickness(4,0,4,0);option.Margin=new Thickness(2,0,2,0);
+                option.ToolTip=n==0?"活跃桌面原刷新率 · 后台 15 FPS · 无输入 45 秒降载 · 游戏保护":
+                    n==1?"普通窗口和桌面均保持屏幕原刷新率；最大化遮挡或全屏时暂停桌面特效":"优先省资源，前台最多 60 FPS，后台 6 FPS，长时间闲置 4 FPS";
+                modes.Children.Add(option);
+            }
+            performanceStatus=UI.T("",11.5,UI.Soft);performanceStatus.Name="PerformanceStatus";
+            RefreshPerformanceStatus();
+            var timing=UI.Box(modes,null,11,3);timing.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),UI.IsLightPalette?18:38));timing.ToolTip=performanceStatus;
             var panel=UI.Col(top,UI.Margin(timing,0,10,0,14),
                 Adjust("粒子密度",P.Density,1,100,v=>{P.Density=v;UpdateFx(false);}),
                 UI.Margin(Adjust("移动速度",P.Speed,1,100,v=>{P.Speed=v;UpdateFx(false);}),0,10,0,10),
@@ -261,7 +278,7 @@ namespace Xingyu {
             content.Children.Add(editor);UpdateRate();
             string note=effectsTab==2?"界面图层直接作用于启动栏和应用库。进入设置可预览启动动画。":
                 effectsTab==1?"在预览区移动或单击鼠标体验交互。桌面只响应壁纸区域内的操作。":
-                "预览背景不会替换壁纸。可叠加多个图层，独立调整每层强度。全屏、锁屏或节能时暂停。";
+                "预览背景不会替换壁纸。可叠加多个图层，独立调整每层强度。全屏、锁屏或系统节电时暂停。";
             content.Children.Add(UI.Margin(UI.T(note,12,UI.Soft),2,10,0,3));
         }
         static FrameworkElement EffectGlyph(int n,string color){

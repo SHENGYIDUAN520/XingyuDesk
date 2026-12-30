@@ -171,6 +171,13 @@ namespace Xingyu {
                         click("SettingTab"+tab);
                         Check(w.Fits&&root.ActualWidth>0&&h.P.Theme==theme,"single-screen settings page "+tab+" on theme "+theme);
                     }
+                    click("OpenAppearanceBackup");
+                    Check(w.Fits,"appearance migration subpage fits theme "+theme);
+                    foreach(string name in new[]{"ExportAppearance","ImportAppearance","UndoAppearance"}){
+                        var action=LogicalTreeHelper.FindLogicalNode(root,name) as Button;
+                        Check(action!=null&&action.ActualWidth>0&&!action.IsEnabled,"safe demo appearance migration action "+name+" theme "+theme);
+                    }
+                    click("CloseAppearanceBackup");
                     w.TabForTest(3);layout();click("IslandModulePage");
                     var original=IslandModules.Parts(h.P);
                     var options=new[]{"Cpu","Ram","Gpu","Temperature","Network","Battery"};
@@ -185,6 +192,7 @@ namespace Xingyu {
                     for(int tab=0;tab<3;tab++){
                         click("LayerTab"+tab);
                         var timing=LogicalTreeHelper.FindLogicalNode(root,"DisplayTiming") as TextBlock;
+                        Check(LogicalTreeHelper.FindLogicalNode(root,"PerformanceMode0")!=null&&LogicalTreeHelper.FindLogicalNode(root,"PerformanceMode1")!=null&&LogicalTreeHelper.FindLogicalNode(root,"PerformanceMode2")!=null,"three optional smart performance controls available on theme "+theme);
                         Check(w.Fits&&timing!=null&&timing.Text.Length!=0&&timing.ActualWidth>0&&
                             LogicalTreeHelper.FindLogicalNode(root,"OpenGlobalMotion")!=null&&
                             Enumerable.Range(0,5).All(n=>LogicalTreeHelper.FindLogicalNode(root,"FrameGrade"+n)==null),
@@ -200,6 +208,11 @@ namespace Xingyu {
                 bool enabled=h.P.AudioBars;
                 click("AudioStyle2");Check(h.P.AudioStyle==2&&h.P.AudioBars==enabled,"audio samples select a style without changing audio capture preferences");
                 w.Navigate("特效中心");layout();
+                int priorDensity=h.P.Density,priorQuality=h.P.Quality,priorMotion=h.P.MotionLevel;
+                foreach(int mode in new[]{2,1,0}){
+                    click("PerformanceMode"+mode);
+                    Check(h.P.PerformanceMode==mode&&h.P.Clone().PerformanceMode==mode&&h.P.Density==priorDensity&&h.P.Quality==priorQuality&&h.P.MotionLevel==priorMotion&&w.Fits,"performance selection preserves existing preferences "+mode);
+                }
                 int originalMask=h.P.FxMask;
                 click("SceneChoice1");click("SceneChoice4");
                 Check(h.P.Has(Fx.Rain)&&!h.P.Has(Fx.Snow)&&!h.P.EffectsEnabled,"gallery edits never opt into the desktop");

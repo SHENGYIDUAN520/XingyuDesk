@@ -32,6 +32,8 @@ namespace Xingyu {
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
         [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr h);
+        [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+        [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr h,int attribute,out int value,int size);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,StringBuilder b,int max);
         [DllImport("user32.dll")]static extern IntPtr MonitorFromPoint(PointI p,uint flags);
         [DllImport("shcore.dll")]static extern int GetDpiForMonitor(IntPtr h,int type,out uint dx,out uint dy);
@@ -135,6 +137,24 @@ namespace Xingyu {
             RectNative r;if(!GetWindowRect(h,out r))return false;
             return Covers(RectI.FromLTRB(r.Left,r.Top,r.Right,r.Bottom),Screen.FromHandle(h).Bounds);
         }
+        // Enumerate only the visible native maximized windows above Explorer's actual
+        // desktop root. A maximized window on another monitor or virtual desktop must
+        // not put an unrelated visible monitor to sleep.
+        internal static bool CoversWorkArea(RectI work,IEnumerable<RectI> covered){return covered.Any(r=>Covers(r,work));}
+        internal static RectI[] MaximizedCoverage(IntPtr desktopRoot){
+            var result=new List<RectI>();
+            if(desktopRoot==IntPtr.Zero)return result.ToArray();
+            IntPtr h=desktopRoot;
+            for(int n=0;n<512;n++){
+                h=GetWindow(h,3);if(h==IntPtr.Zero)break; // GW_HWNDPREV
+                if(!IsWindowVisible(h)||!IsZoomed(h)||IsIconic(h)||DesktopSurface(h))continue;
+                int cloaked=0;
+                try{if(DwmGetWindowAttribute(h,14,out cloaked,4)==0&&cloaked!=0)continue;}catch{}
+                RectNative r;if(GetWindowRect(h,out r))result.Add(RectI.FromLTRB(r.Left,r.Top,r.Right,r.Bottom));
+            }
+            return result.ToArray();
+        }
+
         public static int RefreshRate(Screen screen){
             var mode=new DisplayMode{Size=(ushort)Marshal.SizeOf(typeof(DisplayMode))};
             return EnumDisplaySettings(screen.DeviceName,-1,ref mode)?mode.Frequency:0;
@@ -183,6 +203,8 @@ namespace Xingyu {
         readonly Screen screen;
         public readonly EffectField Field;
         public readonly RectI Bounds;
+        internal string DeviceName{get{return screen.DeviceName;}}
+        internal bool Uses(Prefs current){return Object.ReferenceEquals(settings,current);}
         public int FrameLimit{get;private set;}
         readonly Prefs settings;
         readonly int refreshHz,number;
@@ -226,16 +248,16 @@ namespace Xingyu {
         public bool IsProtected {
             get{return handle!=IntPtr.Zero&&(Displays.GetWindowLong(handle,-20)&StyleMask)==StyleMask&&!Topmost&&!IsHitTestVisible;}
         }
-        public void ConfigureBudget(bool desktop,long pixels){
-            FrameLimit=RenderBudget.SoftwareFps(settings.Quality,refreshHz,desktop,pixels);
-            Field.DensityLimit=RenderBudget.Density(desktop,pixels);
+        public void ConfigureBudget(bool desktop,long pixels,int cap=240,int density=100){
+            FrameLimit=Math.Min(cap,RenderBudget.SoftwareFps(settings.Quality,refreshHz,desktop,pixels));
+            Field.DensityLimit=Math.Min(density,RenderBudget.Density(desktop,pixels));
         }
-        internal void Accelerate(SceneOptions options,bool desktop,long pixels,Action<Exception> failed){
+        internal void Accelerate(SceneOptions options,bool desktop,long pixels,Action<Exception> failed,int cap=240,int density=100){
             Field.Visibility=Visibility.Hidden;
-            FrameLimit=RenderBudget.Fps(settings.Quality,refreshHz,desktop,pixels);
+            FrameLimit=Math.Min(cap,RenderBudget.Fps(settings.Quality,refreshHz,desktop,pixels));
             if(!IsVisible)Reveal();
             if(worker==null)worker=new SceneWorker(handle,Bounds,number,refreshHz,Displays.Scale(screen),pixels,failed);
-            worker.Update(options,FrameLimit,desktop);
+            worker.Update(options,FrameLimit,desktop,density);
             PlaceOnDesktop();
         }
         internal void ReleaseGraphics(){
@@ -287,6 +309,8 @@ namespace Xingyu {
         internal bool Accelerated{get{return gpuLayers&&layers.Any(l=>l.Accelerated);}}
         internal bool Fallback{get{return software;}}
         public bool IslandBlocked{get;private set;}
+        readonly ForegroundPerformance foregroundPerformance=new ForegroundPerformance(); readonly GameGrace gameGrace=new GameGrace(); readonly Stopwatch runtime=Stopwatch.StartNew();
+        internal PerformanceBudget Budget{get;private set;}
         internal static Fx Powered(Prefs p){
             int mask=p.FxMask&(int)World;
             for(int bit=1;bit<=mask;bit<<=1)
@@ -368,47 +392,63 @@ namespace Xingyu {
                 var p=hub.P;
                 bool saving=locked||sleeping||Displays.PowerSaving;
                 bool full=Displays.Fullscreen();
-                IslandBlocked=locked||sleeping||full||pid==0;
+                bool desktop=Displays.DesktopActive();
+                double now=runtime.Elapsed.TotalSeconds;
+                bool game=!desktop&&!full&&!saving&&p.PerformanceMode!=PerformancePolicy.Visual&&foregroundPerformance.Game(hub.Data,p,now);
+                bool protectedGame=gameGrace.Active(p.PerformanceMode,game,now);
+                var budget=PerformancePolicy.Select(p.PerformanceMode,desktop,protectedGame,desktop?ForegroundPerformance.IdleMilliseconds():0);
+                var root=Displays.DesktopRoot();
+                var screens=Screen.AllScreens;
+                var covered=p.EffectsEnabled&&!full&&!saving&&!protectedGame?Displays.MaximizedCoverage(root):new RectI[0];
+                var availableScreens=screens.Where(s=>!Displays.CoversWorkArea(s.WorkingArea,covered)).ToArray();
+                bool maximized=screens.Length>0&&availableScreens.Length==0;
+                Budget=maximized?new PerformanceBudget(0,0,"最大化暂停"):budget;
+                bool qualityBudget=PerformancePolicy.FullQuality(p.PerformanceMode,desktop);
+                IslandBlocked=locked||sleeping||full||protectedGame||pid==0;
                 if(hub.Island!=null)hub.Island.SetOccluded(IslandBlocked);
-                bool pause=full||saving;
+                bool pause=full||saving||protectedGame;
                 if(Motion.Suspended!=pause){
                     Motion.Suspended=pause;
                     if(hub.Window!=null)hub.Window.PowerChanged();
                     if(pause&&hub.Dock!=null)hub.Dock.RestMotion();
                 }
-                bool active=Allowed(p,full,saving,!failed&&pid!=0&&Displays.DesktopRoot()!=IntPtr.Zero&&SystemParameters.ClientAreaAnimation);
+                bool active=Allowed(p,full||protectedGame||maximized,saving,!failed&&pid!=0&&root!=IntPtr.Zero&&SystemParameters.ClientAreaAnimation);
                 // A zero-delay logon task can run before Explorer owns the desktop.
                 bool monitor=p.IslandEnabled||(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2;
                 var step=TimeSpan.FromMilliseconds(pid==0?600:monitor&&!sleeping&&!locked?690:8500);
                 if(check.Interval!=step)check.Interval=step;
-                if(!active){Pause(!p.EffectsEnabled||p.Quality==0||saving||full||DateTime.UtcNow-idle>TimeSpan.FromSeconds(16));return;}
+                if(hub.Window!=null)hub.Window.RefreshPerformanceStatus();
+                if(!active){Pause(!p.EffectsEnabled||p.Quality==0||saving||full||protectedGame||maximized||DateTime.UtcNow-idle>TimeSpan.FromSeconds(16));return;}
 
                 bool useGpu=p.Quality==EffectField.HighRefresh&&!software;
-                if(layers.Count!=0&&gpuLayers!=useGpu)Pause(true);
-                if(layers.Count==0){
-                    int index=0;
-                    foreach(var screen in Screen.AllScreens)layers.Add(new DesktopLayer(p,screen,index++));
-                    gpuLayers=useGpu;
+                if(layers.Count!=0&&(gpuLayers!=useGpu||layers.Any(l=>!l.Uses(p))))Pause(true);
+                // Keep each uncovered monitor independent. A covered monitor stops
+                // presenting instead of merely hiding a still-running swap chain.
+                foreach(var layer in layers.Where(l=>!availableScreens.Any(s=>s.DeviceName==l.DeviceName&&s.WorkingArea==l.Bounds)).ToArray()){
+                    layers.Remove(layer);layer.ReleaseGraphics();layer.Hide();layer.Close();
                 }
+                foreach(var screen in availableScreens)
+                    if(!layers.Any(l=>l.DeviceName==screen.DeviceName))
+                        layers.Add(new DesktopLayer(p,screen,Array.IndexOf(screens,screen)));
+                gpuLayers=useGpu;
                 if(layers.Count==0)return;
                 long pixels=layers.Sum(layer=>(long)layer.Bounds.Width*layer.Bounds.Height);
-                bool desktop=Displays.DesktopActive();
                 if(gpuLayers){
                     int current=generation;
                     var scene=new SceneOptions(p);
                     try{
                         foreach(var layer in layers)
-                            layer.Accelerate(scene,desktop,pixels,error=>Post(()=>Compatibility(error,current)));
+                            layer.Accelerate(scene,qualityBudget,pixels,error=>Post(()=>{if(layers.Contains(layer))Compatibility(error,current);}),budget.Frames,budget.Density);
                     }catch(Exception error){Compatibility(error,current);return;}
                     EffectiveFps=layers.Max(l=>l.EffectiveRate);
                     EffectiveDensity=layers.Min(l=>l.EffectiveParticles);
                     return;
                 }
-                foreach(var layer in layers)layer.ConfigureBudget(desktop,pixels);
+                foreach(var layer in layers)layer.ConfigureBudget(qualityBudget,pixels,budget.Frames,budget.Density);
                 int fastest=layers.Max(layer=>layer.FrameLimit);
-                EffectiveFps=fastest;EffectiveDensity=Math.Min(p.Density,RenderBudget.Density(desktop,pixels));
+                EffectiveFps=fastest;EffectiveDensity=Math.Min(p.Density,Math.Min(budget.Density,RenderBudget.Density(qualityBudget,pixels)));
                 if(paint.Running){
-                    foreach(var layer in layers){layer.SetPace(fastest);layer.PlaceOnDesktop();}
+                    foreach(var layer in layers){if(layer.IsVisible){layer.SetPace(fastest);layer.PlaceOnDesktop();}else layer.Reveal(fastest);}
                     paint.Start(fastest,p.Quality==EffectField.HighRefresh);return;
                 }
                 foreach(var layer in layers)layer.Reveal(fastest);

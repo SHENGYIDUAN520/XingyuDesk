@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -71,7 +71,7 @@ namespace Xingyu {
         public int LastLoginTheme=-1;
         public string Accent="#2562D6", ParticleColor="#98DFFF";
         public bool EffectsEnabled=false;
-        public int Density=52, Speed=55, FxOpacity=73;
+        public int Density=52, Speed=55, FxOpacity=73; public int PerformanceMode=PerformancePolicy.Smart;
         // Keep individual switches independent of the global quality setting.
         public int FxMask=(int)(Fx.Stars|Fx.Dock|Fx.Shine|Fx.Sky);
         public Dictionary<string,int> Strengths=new Dictionary<string,int>();
@@ -93,6 +93,7 @@ namespace Xingyu {
         public int DockPlayStyle=4, DockPlayStrength=88;
         public int Size=1, Gap=18;
         public string Sort="分类";
+        public List<DockFolder> DockFolders=new List<DockFolder>();
         public List<string> Pins=new List<string>(), Stars=new List<string>(), Hidden=new List<string>(), ExtraGames=new List<string>(), ExtraTools=new List<string>(), Manual=new List<string>(), Categories=new List<string>();
         public Dictionary<string,string> Groups=new Dictionary<string,string>(), Names=new Dictionary<string,string>();
         public Dictionary<string,long> Recent=new Dictionary<string,long>(), Added=new Dictionary<string,long>();
@@ -123,7 +124,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.3.0";
+        public const string Brand="星屿桌面", Version="1.3.6";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

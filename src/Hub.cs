@@ -106,7 +106,7 @@ namespace Xingyu {
             return app.Run();
         }
     }
-    sealed class Hub:IDisposable {
+    sealed partial class Hub:IDisposable {
         public Prefs P;
         public Snapshot Data;
         public Refresh Sync;
@@ -340,7 +340,7 @@ namespace Xingyu {
                 Files.Write(Path.Combine(Files.Data,"setup.json"),Json.Write(new{
                     ready=Ready,time=DateTime.Now.ToString("s"),version=Files.Version,hotkey=Hotkey,autostart=Startup.Enabled,
                     quality=P.Quality,highRefresh=P.Quality==EffectField.HighRefresh,fxFps=Air==null?0:Air.EffectiveFps,fxDensity=Air==null?0:Air.EffectiveDensity,
-                    fxHardware=Air!=null&&Air.Accelerated,fxSubmitted=Air==null?0:Air.SubmittedFps,fxFallback=Air!=null&&Air.Fallback,
+                    performanceMode=P.PerformanceMode,performanceState=Air==null?null:Air.Budget.Label,performanceLimit=Air==null?0:Air.Budget.Frames,fxHardware=Air!=null&&Air.Accelerated,fxSubmitted=Air==null?0:Air.SubmittedFps,fxFallback=Air!=null&&Air.Fallback,
                     island=P.IslandEnabled,islandReady=Island!=null,islandVisible=Island!=null&&Island.IsVisible,
                     islandSuspended=Air!=null&&Air.IslandBlocked,islandFrame=Island==null?null:Island.Measurement(),
                     data=Data.Entries.Count,games=Data.Entries.Count(x=>x.Game(P)),desktop=DesktopView.Status(),dock=Dock.Measurement(),
@@ -454,30 +454,19 @@ namespace Xingyu {
                 if(arg!="")Shell(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),arg);
             }
         }
-        public void Pin(Entry e){
-            if(P.Pins.Contains(e.Id))P.Pins.Remove(e.Id);
-            else {
-                if(Pins.Count>=12){Notice("启动栏最多放 12 项，请先移除一项");return;}
-                P.Pins.Add(e.Id);
-            }
-            P.PinsSet=true;Changed(null);
-        }
+        public void Pin(Entry e){EditDock(layout=>layout.Toggle(e));}
         public void MovePin(Entry e,int delta){
-            var live=Pins;int i=live.IndexOf(e);int j=i+delta;
-            if(i<0||j<0||j>=live.Count)return;
-            int from=P.Pins.IndexOf(e.Id),to=P.Pins.IndexOf(live[j].Id);
-            P.Pins[from]=live[j].Id;P.Pins[to]=e.Id;Changed(null);
+            EditDock(layout=>{
+                var f=layout.Owner(e.Id);
+                return layout.Move(f==null?null:f.Id,"a:"+e.Id,delta);
+            });
         }
         public ContextMenu AppMenu(Entry e){
             var m=new ContextMenu();
             m.Items.Add(UI.Item("打开",UI.Launch,delegate{Launch(e);}));
             bool pinned=e.Pinned(P),fav=P.Stars.Contains(e.Id);
             m.Items.Add(UI.Item(pinned?"从启动栏移除":"固定到启动栏",pinned?UI.Unpin:UI.Pin,delegate{Pin(e);}));
-            if(pinned){
-                var order=UI.Item("调整位置",UI.Sort,null);
-                var left=UI.Item("左移一位",UI.Back,delegate{MovePin(e,-1);});left.IsEnabled=Pins.IndexOf(e)>0;order.Items.Add(left);
-                var right=UI.Item("右移一位",UI.Right,delegate{MovePin(e,1);});right.IsEnabled=Pins.IndexOf(e)<Pins.Count-1;order.Items.Add(right);m.Items.Add(order);
-            }
+            if(e.Visible(P))AddDockActions(m,e,pinned);
             m.Items.Add(UI.Item(fav?"取消收藏":"加入收藏",fav?UI.StarFull:UI.Star,delegate{
                 if(fav)P.Stars.Remove(e.Id);else P.Stars.Add(e.Id);Changed(null);
             },UI.Yellow));

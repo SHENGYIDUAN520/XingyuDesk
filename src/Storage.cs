@@ -19,6 +19,7 @@ namespace Xingyu {
         public static Prefs Validate(Prefs p){
             if(p==null)throw new InvalidDataException("配置为空");
             p.Pins=CleanList(p.Pins);p.Stars=CleanList(p.Stars);p.Hidden=CleanList(p.Hidden);
+            DockLayout.Validate(p);
             p.ExtraGames=CleanList(p.ExtraGames);p.ExtraTools=CleanList(p.ExtraTools);
             p.Manual=CleanList(p.Manual);p.Categories=CleanList(p.Categories);
             p.Groups=p.Groups??new Dictionary<string,string>();p.Names=p.Names??new Dictionary<string,string>();
@@ -50,7 +51,7 @@ namespace Xingyu {
             if(p.IslandExpandMode<0||p.IslandExpandMode>2)p.IslandExpandMode=0;
             p.IslandScale=IslandSize.Normalize(p.IslandScale);
             p.Accent=UI.Hex(p.Accent,"#2562D6");p.ParticleColor=UI.Hex(p.ParticleColor,"#98DFFF");
-            p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
+            p.PerformanceMode=PerformancePolicy.Normalize(p.PerformanceMode);p.Density=Limit(p.Density,1,100);p.Speed=Limit(p.Speed,1,100);p.FxOpacity=Limit(p.FxOpacity,0,100);
             p.FxMask&=(int)(Atmosphere.World|Fx.Dock|Fx.Shine|Fx.Sky);
             if(String.IsNullOrWhiteSpace(p.Sort))p.Sort="分类";
             return p;

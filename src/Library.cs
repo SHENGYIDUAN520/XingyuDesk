@@ -430,14 +430,15 @@ namespace Xingyu {
                 UI.Margin(Counter((all.Count-games).ToString(),"应用","全部应用"),18),
                 UI.Margin(Counter(games.ToString(),"游戏","游戏库"),8));
             UI.Place(bannerGrid,count,2);banner.Children.Add(bannerGrid);content.Children.Add(banner);
-            var pins=hub.Pins;
+            var pins=hub.DockSlots;
             Section("启动栏",SmallLink("管理",()=>Navigate("启动栏")),18,6);
             if(pins.Count==0){
                 var add=UI.LabelBtn(UI.Plus,"固定常用应用",()=>Navigate("启动栏"));content.Children.Add(UI.Margin(UI.Center(add),0,5,0,10));
             }else{
                 var grid=new UniformGrid{Columns=8};
-                foreach(Entry e in pins){
-                    var card=PinCard(e);if(transition&&Motion.Full)Motion.Entrance(card,10,grid.Children.Count*18,234);
+                var drag=new DockDrag(hub);
+                foreach(var e in pins){
+                    var card=PinCard(e,drag);card.Name="HomePin"+grid.Children.Count;if(transition&&Motion.Full)Motion.Entrance(card,10,grid.Children.Count*18,234);
                     grid.Children.Add(card);
                 }
                 content.Children.Add(grid);
@@ -471,12 +472,14 @@ namespace Xingyu {
             var group=UI.Col(val,UI.Margin(info,0,2));group.VerticalAlignment=VerticalAlignment.Center;
             return UI.Size(UI.Btn(group,()=>Navigate(nav),"查看"+label),64,80);
         }
-        Button PinCard(Entry e) {
-            var app=UI.Center(UI.AppIcon(e,40));
+        Button PinCard(DockSlot e,DockDrag drag) {
+            var app=UI.Center(DockPopup.Icon(e,40));
             var text=UI.T(e.Title(P),12.5,UI.Ink);text.TextAlignment=TextAlignment.Center;
             var col=UI.Col(app,UI.Margin(text,2,9,2));
-            var b=UI.Btn(col,()=>hub.Launch(e),e.Title(P)+"  ·  右键管理");b.Height=87;
-            Motion.Card(b);UI.Animate(b,app,1.13);UI.Context(b,()=>hub.AppMenu(e));
+            var marker=DockDrag.Marker();Button b=null;
+            b=UI.Btn(UI.Layers(col,marker),()=>hub.OpenSlot(e,b,false),e.Description(P)+"  ·  拖动排序，右键管理");b.Height=87;
+            drag.Attach(e,b,b,marker);
+            Motion.Card(b);UI.Animate(b,app,1.13);UI.Context(b,()=>hub.SlotMenu(e));
             return b;
         }
         void Browse(string mode) {

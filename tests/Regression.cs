@@ -651,8 +651,8 @@ namespace Xingyu {
                 "offline check does not falsely claim latest");
         }
         static void More(){
-            StorageChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();StudioChecks();
-            InstanceChecks();LoginChecks();ShelfChecks();IslandChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();ReleaseChecks();StoreChecks();WatcherChecks();DeltaChecks();
+            StorageChecks();PortableProfileChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();StudioChecks();
+            InstanceChecks();LoginChecks();ShelfChecks();GroupedDockChecks();IslandChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();ReleaseChecks();StoreChecks();WatcherChecks();DeltaChecks();
         }
     }
 }

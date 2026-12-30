@@ -65,6 +65,8 @@ namespace Xingyu {
         RadialGradientBrush bloom,snowGlow,greenGlow;
         LinearGradientBrush ribbon,comet,polar;
         Pen edge,flake,streak,silk,rain,rim;
+        readonly Brush[] snowFillCache=new Brush[430]; readonly Pen[] snowPenCache=new Pen[430];
+        RectangleGeometry previewClip; Size previewClipSize;
         static readonly Geometry flower=Shape("M 0,0 C -6,-1 -11,-8 -6,-11 L -4,-9 L -4,-12 Q 5,-11 0,0 Z");
         static readonly Geometry fold=Shape("M 0,0 Q -7,-4 -6,-11 L -4,-9 Q -1,-7 0,0 Z");
         static readonly Geometry glint=Shape("M 0,-5 C .48,-1.1 .94,-.38 4,0 Q .44,.51 0,5 Q -.44,.51 -4,0 Q -.44,-.51 0,-5 Z");
@@ -98,6 +100,7 @@ namespace Xingyu {
         void SetColors(){
             if(palette==p.ParticleColor&&bloom!=null)return;
             palette=p.ParticleColor;
+            Array.Clear(snowFillCache,0,snowFillCache.Length);Array.Clear(snowPenCache,0,snowPenCache.Length);
             var c=UI.Parse(UI.Hex(palette,"#98DFFF"));
             white=UI.Paint(Colors.White);ice=UI.Paint(UI.Mix(c,Colors.White,.79));star=UI.Paint(UI.Mix(c,Colors.White,.33));accent=UI.Paint(c);
             softPink=UI.Paint(UI.Mix(UI.Parse("#FFF0F6"),c,.075));petal=UI.Paint(UI.Mix(UI.Parse("#FFAECE"),c,.18));pinkFold=UI.Paint(UI.Parse("#E07AA8"));
@@ -168,8 +171,14 @@ namespace Xingyu {
             if(w<1||h<1)return;
             if(preview)d.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,w,h));
             SetColors();
-            if(preview)d.PushClip(new RectangleGeometry(new Rect(0,0,w,h),17,17));
-            d.PushOpacity(Math.Max(0,Math.Min(1,p.FxOpacity*.01)));
+            if(preview){
+                var size=new Size(w,h);
+                if(previewClip==null||previewClipSize!=size){
+                    previewClipSize=size;previewClip=new RectangleGeometry(new Rect(0,0,w,h),17,17);previewClip.Freeze();
+                }
+                d.PushClip(previewClip);
+            }
+            double opacity=Math.Max(0,Math.Min(1,p.FxOpacity*.01));bool blend=opacity<1;if(blend)d.PushOpacity(opacity);
             double density=Density(w,h);
             if(Power(Fx.Aurora)>0)Curtains(d,w,h,density);
             if(Power(Fx.Silk)>0)Light(d,w,h);
@@ -182,15 +191,18 @@ namespace Xingyu {
             if(Power(Fx.Rain)>0)Weather(d,w,h,scale,density,false);
             if(Power(Fx.Bubbles)>0)Weather(d,w,h,scale,density,true);
             Flecks(d);
-            d.Pop();if(preview){d.Pop();Paints++;}FramePainted();
+            if(blend)d.Pop();if(preview){d.Pop();Paints++;}FramePainted();
         }
         static void Stamp(DrawingContext d,Point pos,Geometry g,Brush b,Pen pen,double sx,double sy,double degrees){
             var m=Matrix.Identity;m.Scale(sx,sy);m.Rotate(degrees);m.Translate(pos.X,pos.Y);
             var x=new MatrixTransform(m);x.Freeze();d.PushTransform(x);d.DrawGeometry(b,pen,g);d.Pop();
         }
+        static Brush WithOpacity(Brush source,double alpha){
+            var brush=source.Clone();brush.Opacity*=alpha;brush.Freeze();return brush;
+        }
         void Winter(DrawingContext d,double w,double h,double k,double density){
             int count=Math.Min(seeds.Length,(int)(density*126));double wind=Math.Sin(time*.36);
-            d.PushOpacity(Power(Fx.Snow));
+            double power=Power(Fx.Snow);bool blend=power<1;if(blend)d.PushOpacity(power);
             for(int i=0;i<count;i++){
                 var s=seeds[i];double depth=s.Depth;
                 double y=Unit(s.Y+(21+depth*69)*time/(h+48))*(h+48)-24;
@@ -199,13 +211,21 @@ namespace Xingyu {
                 double focus=.66+.34*Wave(time*.46+s.Phase);
                 double r=k*(.52+depth*2.28)*s.Size*focus;
                 Point f=new Point(x,y);
-                d.PushOpacity(.29+depth*.67);
-                if(i%6==2)Stamp(d,f,snow,null,flake,r*.51,r*.51,24*time*s.Drift);
-                else if(i%5==0||depth<.3)d.DrawEllipse(snowGlow,null,f,2.1*r,2.1*r);
-                else d.DrawEllipse(ice,null,f,r,r);
-                d.Pop();
+                // Depth is fixed for each seed. Bake opacity into immutable brushes and
+                // pens instead of allocating one compositor opacity layer per snowflake.
+                double alpha=.29+depth*.67;
+                if(i%6==2){
+                    if(snowPenCache[i]==null)snowPenCache[i]=Stroke(WithOpacity(white,alpha),1.0);
+                    Stamp(d,f,snow,null,snowPenCache[i],r*.51,r*.51,24*time*s.Drift);
+                }else{
+                    bool glow=i%5==0||depth<.3;
+                    var brush=snowFillCache[i];
+                    if(brush==null)snowFillCache[i]=brush=WithOpacity(glow?(Brush)snowGlow:ice,alpha);
+                    double radius=glow?2.1*r:r;
+                    d.DrawEllipse(brush,null,f,radius,radius);
+                }
             }
-            d.Pop();
+            if(blend)d.Pop();
         }
         void Sakura(DrawingContext d,double w,double h,double k,double density){
             int count=Math.Min(seeds.Length,(int)(density*46));
@@ -366,9 +386,10 @@ namespace Xingyu {
         [DllImport("kernel32.dll")]
         static extern bool SetWaitableTimer(SafeWaitHandle timer,ref long due,int repeat,IntPtr callback,IntPtr arg,bool resume);
         readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
-        readonly Action deliver;
+        readonly Action deliver; readonly DispatcherPriority priority;
         RegisteredWaitHandle registration;
-        public FrameAlarm(Action<FrameAlarm> tick){
+        public FrameAlarm(Action<FrameAlarm> tick,DispatcherPriority priority){
+            this.priority=priority;
             // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE
             SafeWaitHandle=CreateWaitableTimerExW(IntPtr.Zero,IntPtr.Zero,2,0x100002);
             if(SafeWaitHandle.IsInvalid)return;
@@ -381,7 +402,7 @@ namespace Xingyu {
         }
         void Wake(object state,bool timeout){
             if(dispatcher.HasShutdownStarted)return;
-            try{dispatcher.BeginInvoke(DispatcherPriority.Background,deliver);}
+            try{dispatcher.BeginInvoke(priority,deliver);}
             catch(InvalidOperationException){ /* Dispatcher shutdown raced this wait. */ }
         }
         protected override void Dispose(bool explicitClose){
@@ -392,14 +413,14 @@ namespace Xingyu {
     // The WPF composition callback can be throttled on idle layered windows.
     // Drive invalidation independently of that callback in high-refresh mode.
     sealed class FramePacer {
-        readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background);
+        readonly DispatcherTimer timer; readonly DispatcherPriority priority;
         readonly Stopwatch clock=new Stopwatch();
         double period,due,prior;
         FrameAlarm alarm;
         bool highRefresh;
         public bool Running {get{return timer.IsEnabled||alarm!=null;}}
         public event Action<double> Tick;
-        public FramePacer(){timer.Tick+=Advance;}
+        public FramePacer(DispatcherPriority priority=DispatcherPriority.Background){this.priority=priority;timer=new DispatcherTimer(priority);timer.Tick+=Advance;}
         public void Start(int fps,bool precise=false){
             if(fps<1){Stop();return;}
             fps=Math.Min(EffectField.MaxFps,fps);
@@ -407,7 +428,7 @@ namespace Xingyu {
             if(Running&&precise==highRefresh&&Math.Abs(ms-period)<.01)return;
             Stop();period=ms;due=period;prior=0;highRefresh=precise;
             clock.Restart();
-            if(precise)alarm=new FrameAlarm(OnAlarm);
+            if(precise)alarm=new FrameAlarm(OnAlarm,priority);
             Schedule(period);
         }
         void Schedule(double ms){
@@ -436,13 +457,115 @@ namespace Xingyu {
             timer.Stop();clock.Stop();
         }
     }
-    sealed class ScenePreview:Grid {
-        readonly FramePacer pulse=new FramePacer();
+    // In an active preview WPF can coalesce redraws during layout, focus or animation
+    // transitions. Separate this policy from the physical DXGI desktop worker.
+    sealed class PreviewGovernor {
+        int slow,stable,warm,backoff,probeFrom;
+        internal int Level{get;private set;}
+        internal int Limit{get;private set;}
+        internal int Target{get{return Math.Max(1,Limit/(Level<=2?1:Level-1));}}
+        internal int Density{get{return Level==0?100:Level==1?84:Level==2?68:52;}}
+        internal void Reset(int limit){Limit=Math.Max(1,limit);Level=slow=stable=probeFrom=0;warm=1;backoff=2;}
+        internal void Sample(double rendered,double seconds){
+            if(warm>0){warm--;return;}
+            // Ignore suspension/resize stalls instead of locking the preview to a low divisor.
+            if(seconds<.7||seconds>2.5||Double.IsNaN(rendered)||Double.IsInfinity(rendered)){slow=stable=0;return;}
+            if(rendered<Target*.84){
+                stable=0;
+                // First reduce transient drawing work; only sustained missed frames cap the rate.
+                if(++slow>=(Level==2&&probeFrom==0?5:2)){
+                    if(probeFrom>2){
+                        // An early high-refresh trial failed; return to the last stable cap
+                        // and lengthen the cooldown instead of cycling continually.
+                        Level=probeFrom;probeFrom=0;backoff=Math.Min(8,backoff*2);
+                    }else Level=Math.Min(4,Level+1);
+                    slow=0;
+                }
+            }else{
+                slow=0;
+                if(rendered>=Target*.92){
+                    // Recover after real successful samples. Low-divisor recovery gets
+                    // priority over restoring particle density.
+                    if(++stable>=(Level>2?backoff:2)){
+                        if(Level>2){probeFrom=Level;Level=2;} // trial at full cadence, reduced density
+                        else{Level=Math.Max(0,Level-1);probeFrom=0;backoff=2;}
+                        stable=0;
+                    }
+                }else stable=0;
+            }
+        }
+    }
+    // The foreground preview has its own paced worker. Unlike re-arming a
+    // one-shot timer after every Dispatcher callback, it keeps an independent
+    // monotonic phase. At most one UI draw request is pending; late frames drop
+    // instead of accumulating. No global timer changes or spin waiting.
+    sealed class PreviewPacer {
+        sealed class Run {
+            internal readonly int Rate;
+            internal readonly ManualResetEvent Quit=new ManualResetEvent(false);
+            internal readonly Stopwatch Clock=Stopwatch.StartNew();
+            internal int Pending;
+            internal double Last;
+            readonly object sync=new object();
+            bool finished;
+            internal Run(int rate){Rate=rate;}
+            internal void Halt(){lock(sync){if(!finished)Quit.Set();}}
+            internal void Finish(){lock(sync){finished=true;Quit.Dispose();}}
+        }
+        readonly Dispatcher dispatcher=Dispatcher.CurrentDispatcher;
+        readonly FramePacer fallback=new FramePacer();
+        Run active; int fallbackRate;
+        public event Action<double> Tick;
+        public bool Running{get{return active!=null||fallback.Running;}}
+        public PreviewPacer(){fallback.Tick+=dt=>{var action=Tick;if(action!=null)action(dt);};}
+        public void Start(int fps,bool precise=false){
+            fps=Math.Min(EffectField.MaxFps,fps);
+            if(fps<1){Stop();return;}
+            if(active!=null&&active.Rate==fps||active==null&&fallback.Running&&fallbackRate==fps)return;
+            Stop();
+            var run=active=new Run(fps);
+            new Thread(()=>Work(run)){Name="XingyuDesk preview cadence",IsBackground=true,Priority=ThreadPriority.Normal}.Start();
+        }
+        void Work(Run run){
+            try{
+                using(var timer=new SceneDeadline(run.Quit)){
+                    double period=1d/run.Rate,due=period;
+                    while(!run.Quit.WaitOne(0)){
+                        if(!timer.Delay(due-run.Clock.Elapsed.TotalSeconds))break;
+                        double now=run.Clock.Elapsed.TotalSeconds;
+                        due+=period;
+                        if(due<=now)due=now+period;
+                        if(Interlocked.CompareExchange(ref run.Pending,1,0)!=0)continue;
+                        if(dispatcher.HasShutdownStarted)break;
+                        dispatcher.BeginInvoke(DispatcherPriority.Render,new Action(()=>Deliver(run)));
+                    }
+                }
+            }catch{
+                if(!dispatcher.HasShutdownStarted)try{dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{
+                    if(active!=run)return;active=null;fallbackRate=run.Rate;fallback.Start(run.Rate,true);
+                }));}catch{}
+            }finally{run.Finish();}
+        }
+        void Deliver(Run run){
+            try{
+                if(active!=run)return;
+                double current=run.Clock.Elapsed.TotalSeconds;
+                double elapsed=Math.Min(.13,Math.Max(0,current-run.Last));run.Last=current;
+                var action=Tick;if(action!=null)action(elapsed);
+            }finally{Interlocked.Exchange(ref run.Pending,0);}
+        }
+        public void Stop(){
+            var old=active;active=null;if(old!=null)old.Halt();fallback.Stop();fallbackRate=0;
+        }
+    }
+    sealed partial class ScenePreview:Grid {
+        readonly PreviewPacer pulse=new PreviewPacer();
         readonly Prefs prefs;
         internal readonly EffectField Field;
         readonly TextBlock status,control;
-        readonly RefreshGovernor governor=new RefreshGovernor();
+        readonly PreviewGovernor governor=new PreviewGovernor();
         readonly Stopwatch measurement=new Stopwatch();
+        partial void PulseObserved();
         Window owner;
         int refreshHz;
         bool paused,continuous;
@@ -474,13 +597,13 @@ namespace Xingyu {
             Children.Add(UI.Margin(button,0,15,16));
             pulse.Tick+=delegate(double dt){
                 if(!CanPlay()){Refresh();return;}
-                Field.Step(dt);
+                PulseObserved();Field.Step(dt);
                 if(!continuous&&Field.LiveSparks==0){Refresh();return;}
                 if(measurement.ElapsedMilliseconds>=1100){
                     int rate=(int)Math.Round(Field.Paints/measurement.Elapsed.TotalSeconds);
-                    status.Text="预览绘制    "+rate+" FPS";
+                    status.Text="预览绘制 "+rate+" / "+governor.Limit+" FPS"+(governor.Level>0?" · 自适应":"");
                     if(continuous&&prefs.Quality==EffectField.HighRefresh){
-                        governor.Sample(rate,0);
+                        governor.Sample(rate,measurement.Elapsed.TotalSeconds);
                         Field.DensityLimit=governor.Density;
                         pulse.Start(governor.Target,true);
                     }

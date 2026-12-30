@@ -48,7 +48,7 @@ namespace Xingyu {
         readonly Grid body=new Grid{ClipToBounds=true};
         readonly Border decoration=new Border{IsHitTestVisible=false};
         internal readonly IslandSeekBar Seek;
-        readonly TextBlock live=Label("正在播放",12,Skin.Accent,true);
+        readonly TextBlock live=Label("播放中 · 无进度信息",12,Skin.Accent,true);
         readonly TextBlock playerClock=Text(13,Skin.Text,true,true);
         readonly TextBlock clock=Text(16,Skin.Text,true,true),date=Text(13,Skin.Muted),bigClock=Text(26,Skin.Text,true,true);
         readonly TextBlock cpu=Text(13,Skin.Text,true,true),ram=Text(13,Skin.Text,true,true),
@@ -187,14 +187,14 @@ namespace Xingyu {
             Previous=ActionButton(Glyph("\uE892",18,Skin.Text),"上一首",delegate{Do(IslandCommand.Previous);},46,38,Skin.Tile);
             Pause=ActionButton(Glyph("\uE769",18,Skin.OnAccent),"暂停",delegate{Do(IslandCommand.Pause);},62,40,Skin.Button);
             Next=ActionButton(Glyph("\uE893",18,Skin.Text),"下一首",delegate{Do(IslandCommand.Next);},46,38,Skin.Tile);
-            var footer=UI.Columns(108,-1,46,15,62,15,46);
-            var picker=UI.Columns(16,-1,14);picker.Width=92;
-            UI.Place(picker,Glyph("\uE8D6",12,Skin.Accent));
-            UI.Place(picker,UI.Margin(sourceLabel,2,0,2),1);
-            UI.Place(picker,Glyph(UI.Down,10,Skin.Muted),2);
-            SwitchSource=ActionButton(picker,"切换播放器",delegate{ShowPage(IslandPage.Players);},108,34,Skin.Tile);
+            // Reserve equal side rails so playback is centered independently of the source.
+            var footer=UI.Columns(72,46,11,62,11,46,72);
+            var picker=UI.Columns(-1,10);picker.Width=60;sourceLabel.FontSize=11.5;
+            UI.Place(picker,UI.Margin(sourceLabel,0,0,1));
+            UI.Place(picker,Glyph(UI.Down,9,Skin.Muted),1);
+            SwitchSource=ActionButton(picker,"切换播放器",delegate{ShowPage(IslandPage.Players);},66,34,Skin.Tile);
             SwitchSource.Name="SwitchIslandSource";
-            UI.Place(footer,SwitchSource);UI.Place(footer,Previous,2);UI.Place(footer,Pause,4);UI.Place(footer,Next,6);
+            UI.Place(footer,SwitchSource);UI.Place(footer,Previous,1);UI.Place(footer,Pause,3);UI.Place(footer,Next,5);
             UI.Place(panel,footer,0,2);
             return panel;
         }
@@ -211,6 +211,12 @@ namespace Xingyu {
             time.Text=track!=null&&track.HasDuration?Stamp(value??elapsed):"";
             time.Foreground=value.HasValue?Skin.Accent:Skin.Muted;
         }
+        void TimingMode(){
+            bool known=Playing&&track.HasDuration;
+            Seek.Visibility=VisibleWhen(known);
+            live.Visibility=VisibleWhen(Playing&&!known);
+            if(!known)time.Text=total.Text="";
+        }
         public void UpdateStatus(DateTimeOffset now,int cpuPercent,int memoryPercent){
             clock.Text=playerClock.Text=now.ToString("HH:mm",CultureInfo.InvariantCulture);
             miniDate.Text=now.ToString("M月d日 ddd",Chinese);
@@ -221,10 +227,8 @@ namespace Xingyu {
             ramBar.Width=46*Math.Max(0,Math.Min(100,memoryPercent))/100.0;
             if(!PlayerVisible)return;
             elapsed=track.Elapsed(now);
-            bool known=track.HasDuration;
-            Seek.Visibility=known?Visibility.Visible:Visibility.Collapsed;
-            live.Visibility=known?Visibility.Collapsed:Visibility.Visible;
-            PreviewTime(Seek.Preview);total.Text=known?Stamp(track.Duration):"";
+            TimingMode();
+            PreviewTime(Seek.Preview);total.Text=track.HasDuration?Stamp(track.Duration):"";
             Seek.SetPosition(elapsed,PlayerVisible&&track.Updated!=default(DateTimeOffset)&&track.Updated<=now&&
                 track.Rate>0&&track.Rate<=32?track.Rate:0);
         }
@@ -233,6 +237,7 @@ namespace Xingyu {
             bool refreshList=Page==IslandPage.Players&&SourcesChanged(track,value);
             var oldCover=wasPlaying?track.Cover:null;
             track=value;
+            TimingMode();
             if(!Playing)inspectStatus=false;
             ShowMusic.Visibility=VisibleWhen(Playing);
             SourcesButton.Visibility=VisibleWhen(Has(IslandParts.Media)&&!Playing);
@@ -256,6 +261,7 @@ namespace Xingyu {
                 }
             }
             bool resume=track!=null&&track.Allows(IslandCommand.Play);
+            Resume.ToolTip=resume&&track.Player!=""?"继续播放 · "+track.Player:"继续播放";
             Resume.Visibility=resume?Visibility.Visible:Visibility.Collapsed;
             effects.Visibility=resume?Visibility.Collapsed:Visibility.Visible;
             SetBusy(false);

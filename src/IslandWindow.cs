@@ -66,12 +66,14 @@ namespace Xingyu {
         readonly IslandMeters meters=new IslandMeters();
         internal readonly IslandFace Face;
         readonly IslandModules modules;
-        DateTime nextRead,nextMeters;
+        readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+        double nextRead,nextMeters,retry;
+        int failures;
         bool selecting;
         readonly Func<IIslandMedia> createReader;
         IIslandMedia reader;
         Task<IslandTrack> pending;
-        DateTime retry;
+        Task commandTask;
         bool stopped,occluded=true,media,busy;
         int generation,transport;
         public IslandWindow(Hub owner):this(owner,()=>new IslandMedia()){}
@@ -132,7 +134,7 @@ namespace Xingyu {
             Face.SetExpandMode(hub.P.IslandExpandMode);
             var parts=IslandModules.Parts(hub.P);
             if(((parts^Face.Parts)&(IslandParts.Cpu|IslandParts.Ram))!=0){
-                meters.Sample(false,false);nextMeters=DateTime.MinValue;
+                meters.Sample(false,false);nextMeters=0;
             }
             Face.ConfigureParts(parts);
             if(media!=hub.P.IslandMedia){ReleaseMedia();media=hub.P.IslandMedia;}
@@ -149,35 +151,40 @@ namespace Xingyu {
             if(blocked){
                 tick.Stop();Face.Expand(false,false);Hide();ReleaseMedia();
                 if(modules!=null)modules.Update(false);
-                meters.Sample(false,false);nextMeters=DateTime.MinValue;
+                meters.Sample(false,false);nextMeters=0;
             }else{
                 Reposition();Refresh();Show();Reposition();tick.Start();
             }
             Face.AnimateWaves();
         }
         void ReleaseMedia(){
-            generation++;busy=false;selecting=false;Face.Choosing(false);retry=nextRead=DateTime.MinValue;
-            var old=reader;var work=pending;
+            generation++;busy=false;selecting=false;Face.Choosing(false);retry=nextRead=0;
+            failures=0;Face.MediaUnavailable(false);
+            var old=reader;
+            Task work=pending;
+            if(commandTask!=null)work=work==null?commandTask:Task.WhenAll(work,commandTask);
+            commandTask=null;
             reader=null;pending=null;Face.UpdateTrack(null);
             // Never detach a WinRT callback on the UI thread or underneath an active read.
             if(old!=null){
-                if(work==null)Task.Run((Action)old.Clear);
-                else work.ContinueWith(t=>old.Clear(),TaskScheduler.Default);
+                Action detach=delegate{try{old.Clear();}catch{}};
+                if(work==null)Task.Run(detach);
+                else work.ContinueWith(t=>{var ignored=t.Exception;detach();},TaskScheduler.Default);
             }
         }
         void ViewChanged(){
             if(stopped||occluded||hub.Ending)return;
-            if(Face.PlayerVisible||Face.Page==IslandPage.Players)nextRead=DateTime.MinValue;
+            if(Face.PlayerVisible||Face.Page==IslandPage.Players)nextRead=0;
             if(modules!=null)modules.Update(true);
             Face.UpdateStatus(DateTimeOffset.Now,meters.Cpu,meters.Ram);
         }
         void Refresh(){
             if(stopped||occluded||hub.Ending)return;
-            DateTime now=DateTime.UtcNow;
+            double now=clock.Elapsed.TotalSeconds;
             bool summary=Face.SummaryVisible||!Face.Expanded&&!Face.Playing;
             if(summary&&now>=nextMeters){
                 meters.Sample(hub.P.IslandCpu,hub.P.IslandRam);
-                nextMeters=now.AddSeconds(Face.Expanded?1:2);
+                nextMeters=now+(Face.Expanded?.9:1.9);
             }
             if(modules!=null)modules.Update(true);
             if(Face.PlayerVisible||summary)Face.UpdateStatus(DateTimeOffset.Now,meters.Cpu,meters.Ram);
@@ -190,7 +197,7 @@ namespace Xingyu {
             if(picker==null||busy||selecting||stopped||occluded||!media||hub.Ending)return;
             picker.Choose(key);
             selecting=true;Face.Choosing(true);Face.SetBusy(true);
-            transport++;retry=DateTime.MinValue;
+            transport++;retry=0;
             if(pending==null)Poll();
         }
         void Post(int ticket,Action apply){
@@ -199,10 +206,16 @@ namespace Xingyu {
                 if(ticket==generation&&!stopped&&!hub.Ending)apply();
             }));
         }
+        internal static double RetrySeconds(int count){return Math.Min(30,1<<Math.Min(5,Math.Max(0,count-1)));}
+        void FailedRead(){
+            Face.MediaUnavailable(true);failures=Math.Min(failures+1,6);
+            retry=clock.Elapsed.TotalSeconds+RetrySeconds(failures)-.1;
+            nextRead=0;
+        }
         void Poll(){
             int ticket=generation,version=transport;
             try{if(reader==null)reader=createReader();}
-            catch{retry=DateTime.UtcNow.AddMinutes(1);return;}
+            catch{FailedRead();return;}
             var feed=reader;
             pending=Task.Run(()=>feed.Read());
             pending.ContinueWith(t=>{
@@ -213,15 +226,19 @@ namespace Xingyu {
                     if(busy)return;
                     if(version!=transport){Poll();return;}
                     // A missing media service leaves the clock and meters functional.
-                    if(failed)retry=DateTime.UtcNow.AddSeconds(15);
-                    nextRead=DateTime.UtcNow.AddSeconds(Face.PlayerVisible||Face.Page==IslandPage.Players?1:track!=null&&track.Playing?3:5);
+                    if(failed)FailedRead();
+                    else{
+                        retry=0;failures=0;Face.MediaUnavailable(false);
+                        bool detail=Face.PlayerVisible&&track!=null&&track.HasDuration||Face.Page==IslandPage.Players;
+                        nextRead=clock.Elapsed.TotalSeconds+(detail?.85:track!=null&&track.Playing?2.85:4.85);
+                    }
                     if(track==null&&Face.Track==null&&!selecting)return;
                     Face.UpdateTrack(track);
                     if(selecting){
                         selecting=false;Face.Choosing(false);
                         if(Face.Page==IslandPage.Players)Face.ShowPage(IslandPage.Summary);
                     }
-                    Face.UpdateStatus(DateTimeOffset.Now,meters.Cpu,meters.Ram);
+                    if(Face.PlayerVisible)Face.UpdateStatus(DateTimeOffset.Now,meters.Cpu,meters.Ram);
                 });
             },TaskScheduler.Default);
         }
@@ -238,10 +255,12 @@ namespace Xingyu {
             if(stopped||occluded||busy||selecting||!media||hub.Ending)return;
             transport++;busy=true;Face.SetBusy(true);
             int ticket=generation;
-            Task.Run(action).ContinueWith(t=>{
+            var work=Task.Run(action);
+            commandTask=work;
+            work.ContinueWith(t=>{
                 bool sent=!t.IsCanceled&&t.Exception==null&&t.Result;
                 Post(ticket,delegate{
-                    busy=false;Face.SetBusy(false);
+                    commandTask=null;busy=false;Face.SetBusy(false);
                     if(!sent)hub.Notice("播放器未响应，已重新读取播放状态");
                     if(media&&pending==null)Poll();
                 });

@@ -66,12 +66,12 @@ namespace Xingyu {
             timer.Tick+=delegate{timer.Stop();frame.Continue=false;};
             timer.Start();Dispatcher.PushFrame(frame);
         }
-        static void Hardware(DesktopLayer layer,Prefs p,Fx mask,bool desktop,int ms){
+        static void Hardware(DesktopLayer layer,Prefs p,Fx mask,bool desktop,int ms,int cap=240,int density=100){
             p.FxMask=(int)mask;p.Density=100;p.FxOpacity=3;p.Quality=EffectField.HighRefresh;
             UI.ApplyLook(p);
             Exception failure=null;
             layer.Accelerate(new SceneOptions(p),desktop,(long)layer.Bounds.Width*layer.Bounds.Height,
-                error=>failure=error);
+                error=>failure=error,cap,density);
             var engine=layer.Engine;
             Pump(900);
             if(failure!=null)throw failure;
@@ -91,6 +91,7 @@ namespace Xingyu {
             intervals.Sort();
             double load=(proc.TotalProcessorTime-cpu).TotalSeconds*100/seconds/Environment.ProcessorCount;
             double rate=(stamps.Count-1)*1000/intervals.Sum();
+            if(cap<240&&(engine.Target>cap||engine.Density>density||rate>cap*1.15||rate<cap*.80))throw new InvalidOperationException("Smart budget not honored: "+cap+" got "+rate);
             var a=engine.FirstStats;var b=engine.LastStats;
             string sync=b.SyncTime<=a.SyncTime?"unavailable":((b.Presents-a.Presents)*(double)Stopwatch.Frequency/(b.SyncTime-a.SyncTime)).ToString("F2");
             Console.WriteLine("GPU {0}x{1} desktop={2} target={3} density={4} frames={5} submit-Hz={6:0.00} DXGI-Hz={7} median={8:0.00} p95={9:0.00} p99={10:0.00} cpu={11:0.00}% WS={12:0.0}MiB layers={13}",
@@ -123,8 +124,50 @@ namespace Xingyu {
             Console.WriteLine("profile={0} req={1} duration={2:0.00}s ticks={3} renders={4} render-Hz={5:0.00} median-ms={6:0.00} p95-ms={7:0.00} cpu-system={8:0.00}% WS-avg-MiB={9:0.0} peak-MiB={10:0.0} layers={11}",q,fps,time,ticks,field.Presents.Count,field.Presents.Count/time,intervals[intervals.Count/2],intervals[(int)(intervals.Count*.95)],load,working/Math.Max(1,samples)/1048576,peak/1048576,mask);
             cases++;
         }
+        static int VisualProbe(){
+            Files.Data=Path.Combine(Path.GetTempPath(),"Xingyu-visual-probe-"+Guid.NewGuid().ToString("N"));
+            var screen=System.Windows.Forms.Screen.PrimaryScreen;var area=screen.WorkingArea;
+            double dpi=Displays.Scale(screen);
+            var holder=new Window{Title="星屿桌面 · 可见特效验证",Width=480,Height=260,WindowStartupLocation=WindowStartupLocation.Manual,
+                Left=(area.Left+110)/dpi,Top=(area.Top+110)/dpi,ShowInTaskbar=false,Background=Brushes.White,
+                Content=new TextBlock{Text="正在验证普通窗口满帧与最大化暂停（测试窗口将自动关闭）",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(38),FontSize=18}};
+            using(var hub=new Hub(true)){
+                hub.P=Files.Validate(new Prefs{Theme=3,Quality=EffectField.HighRefresh,EffectsEnabled=true,PerformanceMode=PerformancePolicy.Visual,
+                    Density=100,Speed=100,FxOpacity=3,FxMask=(int)(Fx.Snow|Fx.Rain),IslandEnabled=false});
+                UI.ApplyLook(hub.P);
+                try{
+                    holder.Show();holder.Activate();Pump(600);
+                    var root=Displays.DesktopRoot();
+                    var normalCovered=Displays.CoversWorkArea(area,Displays.MaximizedCoverage(root));
+                    if(normalCovered)throw new InvalidOperationException("Another maximized window already covers the primary working area; do not change it for the test.");
+                    hub.Air=new Atmosphere(hub);Pump(3800);
+                    int hz=Displays.RefreshRate(screen);int expected=EffectField.Fps(EffectField.HighRefresh,hz);
+                    Console.WriteLine("NORMAL foreground={0} desktop={1} target={2} submitted={3} density={4} gpu={5}",GetForegroundWindow()==new WindowInteropHelper(holder).Handle,Displays.DesktopActive(),hub.Air.EffectiveFps,hub.Air.SubmittedFps,hub.Air.EffectiveDensity,hub.Air.Accelerated);
+                    if(Displays.DesktopActive()||hub.Air.EffectiveFps!=expected||hub.Air.EffectiveDensity!=100||!hub.Air.Accelerated||hub.Air.SubmittedFps<expected*.85)
+                        throw new InvalidOperationException("Ordinary focus did not maintain the native refresh/density.");
+                    holder.WindowState=WindowState.Maximized;Pump(1300);hub.Air.Update();
+                    bool cover=Displays.CoversWorkArea(area,Displays.MaximizedCoverage(Displays.DesktopRoot()));
+                    Console.WriteLine("MAXIMIZED covered={0} fullscreen={1} target={2} submitted={3} reason={4}",cover,Displays.Fullscreen(),hub.Air.EffectiveFps,hub.Air.SubmittedFps,hub.Air.Budget.Label);
+                    if(!cover||System.Windows.Forms.Screen.AllScreens.Length==1&&(hub.Air.EffectiveFps!=0||hub.Air.SubmittedFps!=0||hub.Air.Budget.Label!="最大化暂停"))
+                        throw new InvalidOperationException("Maximized native window did not suspend covered effects.");
+                    holder.WindowState=WindowState.Normal;Pump(3800);
+                    Console.WriteLine("RESTORE target={0} submitted={1} density={2} gpu={3}",hub.Air.EffectiveFps,hub.Air.SubmittedFps,hub.Air.EffectiveDensity,hub.Air.Accelerated);
+                    if(hub.Air.EffectiveFps!=expected||hub.Air.EffectiveDensity!=100||hub.Air.SubmittedFps<expected*.85)
+                        throw new InvalidOperationException("Normal window did not restore the native render budget.");
+                    holder.WindowStyle=WindowStyle.None;holder.ResizeMode=ResizeMode.NoResize;
+                    holder.Width=screen.Bounds.Width/dpi;holder.Height=screen.Bounds.Height/dpi;
+                    Displays.Position(holder,screen.Bounds,dpi);holder.Activate();Pump(1300);hub.Air.Update();
+                    bool fullscreen=Displays.Fullscreen();
+                    Console.WriteLine("FULLSCREEN recognized={0} target={1} submitted={2} paused={3}",fullscreen,hub.Air.EffectiveFps,hub.Air.SubmittedFps,Motion.Suspended);
+                    if(!fullscreen||hub.Air.EffectiveFps!=0||hub.Air.SubmittedFps!=0||!Motion.Suspended)
+                        throw new InvalidOperationException("Borderless fullscreen did not pause effects.");
+                    return 0;
+                }finally{if(hub.Air!=null){hub.Air.Dispose();hub.Air=null;}holder.Close();}
+            }
+        }
         [STAThread]public static int Main(string[] args){
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};UI.Start();
+            if(args.Contains("--visual")){try{return VisualProbe();}finally{app.Shutdown();}}
             var p=new Prefs{EffectsEnabled=true,Theme=3,Quality=2};UI.ApplyLook(p);
             var layer=new DesktopLayer(p,System.Windows.Forms.Screen.PrimaryScreen,0);
             // A low-opacity test surface exercises the WPF compositor without switching windows.
@@ -141,6 +184,21 @@ namespace Xingyu {
                 }
                 Console.WriteLine("bounds={0}x{1} protected={2} missed={3}/9 noActivation={4} topmost={5} tier={6} clientArea={7} powerSave={8}",layer.Bounds.Width,layer.Bounds.Height,layer.IsProtected,ignored,GetForegroundWindow()==fg,(flags&8)!=0,RenderCapability.Tier>>16,SystemParameters.ClientAreaAnimation,Displays.PowerSaving);
                 if(!layer.IsProtected||ignored!=9||(flags&8)!=0) return 2;
+                if(args.Contains("--smart")){
+                    Console.WriteLine("Monitor Hz="+Displays.RefreshRate(System.Windows.Forms.Screen.PrimaryScreen));
+                    var modes=new[]{PerformancePolicy.Select(0,true,false,0),PerformancePolicy.Select(0,false,false,0),
+                        PerformancePolicy.Select(0,true,false,45000),PerformancePolicy.Select(0,true,false,300000),PerformancePolicy.Select(0,true,false,0)};
+                    for(int n=0;n<modes.Length;n++){
+                        var budget=modes[n];
+                        Console.WriteLine("Policy stage "+n+" cap="+budget.Frames+" density="+budget.Density+" reason="+budget.Label);
+                        Hardware(layer,p,Atmosphere.World,n!=1,3600,budget.Frames,budget.Density);
+                    }
+                    var worker=layer.Engine;layer.ReleaseGraphics();layer.Hide();
+                    for(int n=0;n<40&&!worker.Finished;n++)Pump(50);
+                    if(!worker.Finished)throw new Exception("Smart worker did not release graphics.");
+                    Console.WriteLine("Smart budgets and restoration exercised on same protected window.");
+                    return 0;
+                }
                 if(args.Contains("--gpu")){
                     Console.WriteLine("Monitor Hz="+Displays.RefreshRate(System.Windows.Forms.Screen.PrimaryScreen));
                     GpuCanvas.CheckPixels();

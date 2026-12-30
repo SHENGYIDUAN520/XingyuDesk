@@ -315,8 +315,12 @@ namespace Xingyu {
                 }
             }finally{face.Stop();UI.ApplyLook(old);}
         }
+        static void ExampleStats(IslandFace face){
+            face.SetStats(new IslandStats{Gpu=26,Temperature=48,Download=2.4*1048576,Upload=63488});
+        }
         static IslandTrack ExampleSong(){
-            return new IslandTrack{Title="晚风经过海岸",Artist="星屿电台",Playing=true,CanPrevious=true,CanNext=true,CanPause=true,
+            var source=new IslandSource(new object(),"星屿电台",true,false,true,true);
+            return new IslandTrack{Source=source,Sources=new[]{source},Title="晚风经过海岸",Artist="星屿电台",Playing=true,CanPrevious=true,CanNext=true,CanPause=true,
                 Cover=(BitmapSource)SampleIcon(2,true,UI.Star),Position=88,Duration=234,
                 Range=new IslandRange(0,234*TimeSpan.TicksPerSecond,0,234*TimeSpan.TicksPerSecond),
                 Seek=ticks=>Task.FromResult(true)};
@@ -354,7 +358,7 @@ namespace Xingyu {
                 for(int state=0;state<4;state++){
                     var f=new IslandFace(null,null);faces.Add(f);
                     if(state>=2)f.UpdateTrack(ExampleSong());
-                    f.Expand(state%2!=0,false);f.UpdateStatus(now,24,37);
+                    f.Expand(state%2!=0,false);f.UpdateStatus(now,24,37);ExampleStats(f);
                     var box=new Viewbox{Child=f,Width=size.Width,Height=size.Height,Stretch=Stretch.Uniform};
                     var top=new[]{123,184,414,475}[state];
                     double height=(state%2==0?IslandFace.SmallHeight:IslandFace.FullHeight)*size.Width/IslandFace.FullWidth;
@@ -389,7 +393,7 @@ namespace Xingyu {
             for(int i=0;i<4;i++){
                 var face=new IslandFace(null,null);
                 face.UpdateTrack(i==1||i==3?sample:new IslandTrack{CanPlay=true});
-                face.Expand(i>=2,false);face.UpdateStatus(now,14,47);
+                face.Expand(i>=2,false);face.UpdateStatus(now,14,47);ExampleStats(face);
                 At(row,face,i<2?8:i==2?370:752,i<2?62+i*54:14);faces.Add(face);
             }
             int index=0;
