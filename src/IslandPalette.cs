@@ -3,6 +3,25 @@ using System.Windows;
 using System.Windows.Media;
 
 namespace Xingyu {
+    static class PaletteContrast {
+        static double Luminance(Color c){return .2126*c.ScR+.7152*c.ScG+.0722*c.ScB;}
+        internal static double Ratio(Color a,Color b){
+            double x=Luminance(a)+.05,y=Luminance(b)+.05;return Math.Max(x,y)/Math.Min(x,y);
+        }
+        // Preserve the saved selection. Only move the displayed color as far
+        // toward the foreground as the current background requires.
+        internal static Color Legible(Color raw,Color ink,Color substrate,double ratio){
+            if(Ratio(raw,substrate)>=ratio)return raw;
+            var pole=Luminance(ink)>.5?Colors.White:Colors.Black;
+            double lo=0,hi=1;
+            for(int i=0;i<10;i++){
+                double mid=(lo+hi)/2;
+                if(Ratio(UI.Mix(raw,pole,mid),substrate)>=ratio)hi=mid;else lo=mid;
+            }
+            return UI.Mix(raw,pole,hi);
+        }
+    }
+
     // The live window and in-app previews keep these brushes. Recolouring them preserves
     // the current player, drag capture, hover delay and in-progress window animations.
     static class IslandPalette {
@@ -17,7 +36,7 @@ namespace Xingyu {
         static readonly Palette[] designs={
             new Palette("#62152A","#85263D","#59142D","#FFF9EE","#FFDBD9","#FFE19C",true),
             new Palette("#FFE2EA","#FFFAFC","#FFDEE7","#532839","#744454","#864A82"),
-            new Palette("#C0E7DA","#F3FCF7","#AFD9CD","#183E39","#3C6259","#39766C"),
+            new Palette("#222331","#0F131F","#31291F","#FFFAEE","#DAD5CE","#B8C6EE",true),
             new Palette("#D8F2FF","#F8FAFF","#E3DFFF","#13294E","#344E76","#6849B8"),
             new Palette("#C4F2EC","#F1FEF9","#B7E6F2","#103E51","#26566A","#006A70"),
             new Palette("#C8F5E4","#E5E9FF","#FFDEDE","#233C58","#435471","#994871"),
@@ -32,23 +51,7 @@ namespace Xingyu {
             Cover=new LinearGradientBrush(),Button=new LinearGradientBrush();
         internal static readonly DrawingBrush ExpandedArt=new DrawingBrush(),CompactArt=new DrawingBrush();
         static IslandPalette(){Apply();}
-        static double Linear(byte v){
-            double n=v/255d;return n<=.04045?n/12.92:Math.Pow((n+.055)/1.055,2.4);
-        }
-        static double Luminance(Color c){return .2126*Linear(c.R)+.7152*Linear(c.G)+.0722*Linear(c.B);}
-        internal static double Contrast(Color a,Color b){
-            double x=Luminance(a)+.05,y=Luminance(b)+.05;return Math.Max(x,y)/Math.Min(x,y);
-        }
-        // Correct the display colour only. A very pale custom accent on a pale surface
-        // must remain legible without changing the user's saved colour.
-        static Color Legible(Color raw,Color ink,Color substrate,double ratio){
-            var pole=Luminance(ink)>.5?Colors.White:Colors.Black;
-            for(int i=0;i<20;i++){
-                Color sample=UI.Mix(raw,pole,i*.05);
-                if(Contrast(sample,substrate)>=ratio)return sample;
-            }
-            return ink;
-        }
+        internal static double Contrast(Color a,Color b){return PaletteContrast.Ratio(a,b);}
         static void Gradient(LinearGradientBrush brush,double x,double y,params Color[] stops){
             brush.StartPoint=new Point(0,0);brush.EndPoint=new Point(x,y);
             var list=new GradientStopCollection();
@@ -80,9 +83,18 @@ namespace Xingyu {
             Color worst=p.Left;
             foreach(var c in new[]{p.Mid,p.Right})if(Contrast(c,p.Ink)<Contrast(worst,p.Ink))worst=c;
             worst=UI.Mix(p.Dark?Colors.White:Colors.Black,worst,alpha/255d);
-            Text.Color=p.Ink;Muted.Color=Legible(p.Sub,p.Ink,worst,4.65);
-            Accent.Color=Legible(main,p.Ink,worst,4.65);
-            Secondary.Color=Legible(p.Second,p.Ink,worst,4.65);
+            // Dark tiles lighten their background. Keep metrics readable on top of
+            // the tile, even with a white wallpaper and a near-black custom accent.
+            if(p.Dark)worst=UI.Mix(worst,Colors.White,22/255d);
+            Text.Color=p.Ink;Muted.Color=PaletteContrast.Legible(p.Sub,p.Ink,worst,4.65);
+            Accent.Color=PaletteContrast.Legible(main,p.Ink,worst,4.65);
+            Secondary.Color=PaletteContrast.Legible(p.Second,p.Ink,worst,4.65);
+            if(UI.AccentHex!=UI.ThemeDefaultAccents[theme]&&Math.Abs(Secondary.Color.R-Accent.Color.R)+Math.Abs(Secondary.Color.G-Accent.Color.G)+
+                Math.Abs(Secondary.Color.B-Accent.Color.B)<68){
+                var alternative=UI.Parse(p.Dark?"#8BFFE1":"#006955");
+                if(!p.Dark&&p.Second.G>p.Second.R)alternative=UI.Parse("#78408F");
+                Secondary.Color=PaletteContrast.Legible(alternative,p.Ink,worst,4.65);
+            }
             OnAccent.Color=p.Dark?UI.Parse("#17141A"):Colors.White;
             OnCover.Color=OnAccent.Color;
             Rail.Color=UI.Alpha(p.Ink,p.Dark?49:38);
@@ -94,7 +106,7 @@ namespace Xingyu {
                 CpuTile.Color=UI.Parse("#DCF0FFFA");RamTile.Color=UI.Parse("#E6FFF3D4");
             }
             var edge=UI.Mix(raw,p.Ink,.15);
-            Color glint=p.Dark?UI.Alpha(p.Second,212):UI.Alpha(Colors.White,250);
+            Color glint=theme==2?UI.Parse("#F4FFE7AE"):p.Dark?UI.Alpha(p.Second,212):UI.Alpha(Colors.White,250);
             Gradient(Plate,1,.26,UI.Alpha(p.Left,alpha),UI.Alpha(p.Mid,alpha+6),UI.Alpha(p.Right,alpha));
             Gradient(Rim,.83,.52,glint,UI.Alpha(edge,122),UI.Alpha(edge,70),glint,UI.Alpha(edge,146));
             Gradient(Cover,.85,1,Accent.Color,Secondary.Color);
@@ -137,13 +149,16 @@ namespace Xingyu {
                     for(int i=0;i<4;i++)Leaf(d,w-44-i*23,h-4-i%2*3,i%2==0?-30:12,"#AFE998B3",8,2);
                     d.Pop();break;
                 case 2:
-                    var jadeCenter=new Point(w*.85,h+5);
-                    d.DrawEllipse(Glow("#9EFFFFFF"),null,jadeCenter,w*.3,small?18:38);
-                    for(int i=0;i<4;i++)d.DrawEllipse(null,P(i%2==0?"#85FFFFFF":"#6B8CBBAE",.85),
-                        jadeCenter,w*(.055+i*.058),small?6+i*4:8+i*10);
-                    for(int i=0;i<4;i++)d.DrawLine(P("#789BCFC0",.78),
-                        new Point(w*.87+i*9,1+i%2*3),new Point(w*.87+i*9-4,8+i%2*3));
-                    Glint(d,w*.27,5,small?3:4,"#F5FFFFFF");break;
+                    var moon=new Point(w*.79,small?4:8);
+                    double radius=small?2.3:4.8;
+                    d.DrawEllipse(Glow("#83F4BC61"),null,moon,22,13);
+                    d.DrawEllipse(G("#FFF5CA","#E3A651",55),null,moon,radius,radius);
+                    d.DrawEllipse(null,P("#B1F5D490",.7),moon,radius+2,radius+2);
+                    Glint(d,moon.X-13,5,small?2:3,"#FFFDEBC0");
+                    d.PushTransform(new TranslateTransform(w,h));
+                    Path(d,"M -160,1 C -97,-10 -58,6 -1,-15 M -114,1 C -80,-3 -45,4 0,-11",null,P("#A1E4B366",.8));
+                    Path(d,"M -97,1 Q -35,0 0,-7",null,P("#68E8C078",.6));
+                    d.Pop();break;
                 case 3:
                     Path(d,"M 0,0 H 117 L 15,16 Z M 0,0 H 49 L 0,32 Z",G("#DBFFFFFF","#2A95CFFF",40));
                     d.PushTransform(new TranslateTransform(w,h));

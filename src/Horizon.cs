@@ -7,13 +7,18 @@ using System.Windows.Media.Animation;
 namespace Xingyu {
     // Static landscape. Transient light is rendered by SkyLife.
     sealed class Horizon:FrameworkElement {
-        public bool Games;
+        public bool Games,IslandPreview;
         static RadialGradientBrush Halo(string c){
             Color tone=UI.Art(c).Color;return new RadialGradientBrush(tone,Color.FromArgb(0,tone.R,tone.G,tone.B));
         }
         protected override void OnRender(DrawingContext d) {
             if(ActualWidth<2||ActualHeight<2)return;
-            if(!UI.IsGlass){d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));ThemeArt.Hero(d,UI.Theme,ActualWidth,ActualHeight);d.Pop();return;}
+            if(!UI.IsGlass){
+                d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));
+                if(UI.Theme==2&&IslandPreview)Obsidian.Hero(d,ActualWidth,ActualHeight,true);
+                else ThemeArt.Hero(d,UI.Theme,ActualWidth,ActualHeight);
+                d.Pop();return;
+            }
             var rng=new Random(Games?97:272);
             d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));
             d.PushTransform(new ScaleTransform(ActualWidth/850d,ActualHeight/152d));
@@ -22,7 +27,7 @@ namespace Xingyu {
                 d.DrawLine(new Pen(UI.Art(c),w),new Point(x,y),new Point(x2,y2));};
             var sky=new LinearGradientBrush(new GradientStopCollection{
                 new GradientStop(UI.Art(Games?"#302056":"#142453").Color,0),new GradientStop(UI.Art(Games?"#725DCD":"#4C74C0").Color,.44),
-                new GradientStop(UI.Art(Games?"#FFB5D7":UI.Theme==1?"#FFB6DA":UI.Theme==2?"#94F6DB":"#9BD6FF").Color,.73),new GradientStop(UI.Art(Games?"#877CD2":"#405DAD").Color,1)},90);
+                new GradientStop(UI.Art(Games?"#FFB5D7":"#9BD6FF").Color,.73),new GradientStop(UI.Art(Games?"#877CD2":"#405DAD").Color,1)},90);
             d.DrawRectangle(sky,null,new Rect(0,0,850,152));
             d.DrawEllipse(Halo(Games?"#CCEFA5CD":"#AB81F7FC"),null,new Point(618,92),241,86);
             d.DrawEllipse(Halo(Games?"#72ED86D9":"#B48189FF"),null,new Point(377,86),340,141);
@@ -181,35 +186,29 @@ namespace Xingyu {
             movement.BeginAnimation(TranslateTransform.XProperty,Pass(seconds,offset,0,0,1.4,-188,seconds,-188));
             movement.BeginAnimation(TranslateTransform.YProperty,Pass(seconds,offset,0,0,1.4,64,seconds,64));
         }
-        void JadeLights(){
+        void Moonlight(){
+            // Only the small glints are animated. The landscape stays retained.
             double ratio=ActualWidth>0&&ActualHeight>0?850*ActualHeight/(152*ActualWidth):games?.77:.98;
-            double x=850*.79,y=152*.51;
+            var light=new RadialGradientBrush(UI.Parse("#FFFFEDB6"),UI.Parse("#00FFD485"));
+            light.Freeze();
             int i=0;
-            foreach(var point in new[]{new Point(-78,-39),new Point(-50,-30),new Point(-26,-47),
-                new Point(20,-35),new Point(48,-54),new Point(77,-32)}){
-                double size=10+2*(i%2);
-                var drop=UI.Size(new Border{Background=UI.Glow("#D4FFFFFF")},size*ratio,size);
-                Put(drop,x+(point.X-size/2)*ratio,y+point.Y-size/2);
-                drop.BeginAnimation(OpacityProperty,Drift(.08,.82,1.55+i*.19,i*.8));i++;
+            foreach(var point in new[]{new Point(420,24),new Point(525,40),new Point(573,16),new Point(742,24),new Point(785,45)}){
+                double size=7+i%3*1.5;
+                var star=UI.Size(new Border{Background=light},size*ratio,size);
+                Put(star,point.X-size*ratio/2,point.Y-size/2);
+                star.BeginAnimation(OpacityProperty,Drift(.05,.93,1.5+i*.22,i*.7));i++;
             }
-            var light=UI.Size(new Border{Background=UI.Glow("#D6FFFFFF")},14*ratio,14);
-            var shift=new TranslateTransform();light.RenderTransform=shift;
-            Put(light,x-7*ratio,y-38);
-            var tx=new DoubleAnimationUsingKeyFrames();var ty=new DoubleAnimationUsingKeyFrames();
-            foreach(var point in new[]{new[]{0d,0d,0d},new[]{1.5d,-4d*ratio,28d},new[]{4d,-4d*ratio,28d},new[]{7d,0d,0d}}){
-                var key=KeyTime.FromTimeSpan(TimeSpan.FromSeconds(point[0]));
-                tx.KeyFrames.Add(new LinearDoubleKeyFrame(point[1],key));ty.KeyFrames.Add(new LinearDoubleKeyFrame(point[2],key));
+            for(i=0;i<5;i++){
+                var ripple=UI.Size(new Border{Background=light},(16+i*3)*ratio,2.4);
+                var shift=new TranslateTransform();ripple.RenderTransform=shift;
+                Put(ripple,850*.767-(8+i*1.5)*ratio,114+i*7.5);
+                ripple.BeginAnimation(OpacityProperty,Drift(.12,.96,1.1+i*.23,i*.6));
+                shift.BeginAnimation(TranslateTransform.XProperty,Drift(-4*ratio,4*ratio,1.4+.3*i,.8*i));
             }
-            foreach(var a in new[]{tx,ty}){
-                a.Duration=TimeSpan.FromSeconds(7);a.RepeatBehavior=RepeatBehavior.Forever;
-                Timeline.SetDesiredFrameRate(a,motionRate>0?motionRate:30);
-            }
-            shift.BeginAnimation(TranslateTransform.XProperty,tx);shift.BeginAnimation(TranslateTransform.YProperty,ty);
-            light.BeginAnimation(OpacityProperty,Pass(7,0,0,0,.25,.8,1.5,0,7,0));
         }
         void Begin(){
             if(Active)return;Active=true;sky.Opacity=UI.Look.Strength(Fx.Sky)/100.0;
-            if(UI.Theme==2){JadeLights();return;}
+            if(UI.Theme==2){Moonlight();return;}
             var random=new Random(704);
             for(int i=0;i<14;i++){
                 double x=334+random.NextDouble()*495,y=8+random.NextDouble()*56;

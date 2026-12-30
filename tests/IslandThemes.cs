@@ -11,17 +11,107 @@ namespace Xingyu {
     sealed partial class SkyLife {
         // Exercise the retained clocks on an isolated visual tree, without activating a
         // window or changing the foreground application on the user's desktop.
-        internal bool TestJadeLights(){
+        internal bool TestMoonlight(){
             Begin();
             var motion=sky.Children.OfType<Border>().Last().RenderTransform as TranslateTransform;
-            bool animated=Active&&sky.Children.Count==7&&motion!=null&&motion.HasAnimatedProperties&&
+            bool animated=Active&&sky.Children.Count==10&&motion!=null&&motion.HasAnimatedProperties&&
                 sky.Children.OfType<Border>().All(child=>child.HasAnimatedProperties);
             Stop();
             return animated&&!Active&&sky.Children.Count==0&&!motion.HasAnimatedProperties;
         }
     }
     partial class Preview {
+        static int ArtworkCount(DependencyObject root,BitmapSource image){
+            var box=root as Border;
+            var cover=box==null?null:box.Background as ImageBrush;
+            int count=cover!=null&&cover.ImageSource==image?1:0;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+                count+=ArtworkCount(VisualTreeHelper.GetChild(root,i),image);
+            return count;
+        }
+        // Exercise a real HWND without showing it or connecting to Windows media.
+        // This is safe in the default test suite, even on a locked workstation.
+        static void HiddenIslandChecks(){
+            var previous=UI.Look;
+            using(var h=new Hub(true){P=new Prefs{Theme=2,MotionLevel=2,IslandEnabled=true,IslandMedia=true}}){
+                UI.ApplyLook(h.P);int requests=0;
+                var window=new IslandWindow(h,()=>{requests++;return new SamplePlayer();});
+                try{
+                    var native=new System.Windows.Interop.WindowInteropHelper(window);
+                    var handle=native.EnsureHandle();
+                    window.Configure(true);
+                    var face=window.Face;
+                    var song=ExampleSong();
+                    face.UpdateTrack(song);face.Expand(true,false);face.UpdateStatus(DateTimeOffset.Now,14,47);
+                    Check(face.Seek.Begin(.75)&&face.Seek.Preview==175.5,"hidden window starts synthetic seek");
+                    foreach(int size in new[]{0,100,125,150})
+                    for(int theme=0;theme<UI.Themes.Length;theme++){
+                        h.P.Theme=theme;h.P.IslandScale=size;UI.ApplyLook(h.P);window.Configure(true);
+                        if(native.Handle!=handle||window.IsVisible||requests!=0||face.Track!=song||
+                            !face.PlayerVisible||!face.Pause.IsEnabled||ArtworkCount(face,song.Cover)!=2||
+                            !face.Seek.Dragging||face.Seek.Preview!=175.5)
+                            throw new InvalidOperationException("Island lost state at theme "+theme+", scale "+size);
+                    }
+                    Check(handle!=IntPtr.Zero&&(Displays.GetWindowLong(handle,-20)&0x08000080)==0x08000080,
+                        "eight themes and four scales keep native island, drag, original cover and non-activating style without reading media");
+                    face.Seek.Cancel();face.SetBusy(true);
+                    h.P.Theme=2;UI.ApplyLook(h.P);window.Configure(true);
+                    Check(!face.Pause.IsEnabled&&!face.Seek.Interactive,"changing to moonlight preserves in-flight command lock");
+                    face.Expand(false,false);face.UpdateTrack(new IslandTrack{CanPlay=true,Cover=song.Cover});
+                    Check(ArtworkCount(face,song.Cover)==0&&face.Resume.Visibility==Visibility.Visible,"clock clears both covers on pause");
+                    face.UpdateTrack(song);
+                    Check(ArtworkCount(face,song.Cover)==2&&face.Capsule.Width==IslandFace.SongWidth&&face.Pause.IsEnabled,
+                        "resuming a cached cover restores compact and expanded artwork on the first frame");
+                    face.UpdateTrack(new IslandTrack{Playing=true,Title="无封面"});
+                    Check(ArtworkCount(face,song.Cover)==0,"track without art switches to theme glyph");
+                }finally{window.Shutdown();UI.ApplyLook(previous);}
+            }
+        }
+        static void CheckIslandInk(Color ink,Color background){
+            if(PaletteContrast.Ratio(ink,background)<4.5)
+                throw new InvalidOperationException("Island contrast: theme "+UI.Theme+", accent "+UI.AccentHex+", "+ink+" on "+background);
+        }
+        static void CheckIslandRamp(){
+            var stops=IslandPalette.Plate.GradientStops;
+            for(int i=0;i<stops.Count-1;i++)
+            for(int n=0;n<=8;n++){
+                var fill=UI.Mix(stops[i].Color,stops[i+1].Color,n/8d);
+                foreach(var wallpaper in new[]{Colors.White,Colors.Black}){
+                    var bg=UI.Mix(wallpaper,fill,fill.A/255d);
+                    foreach(var panel in new[]{Colors.Transparent,IslandPalette.Tile.Color,IslandPalette.CpuTile.Color,IslandPalette.RamTile.Color}){
+                        var surface=UI.Mix(bg,panel,panel.A/255d);
+                        foreach(var brush in new[]{IslandPalette.Text,IslandPalette.Muted,IslandPalette.Accent,IslandPalette.Secondary})
+                            CheckIslandInk(brush.Color,surface);
+                    }
+                }
+            }
+            foreach(var gradient in new[]{IslandPalette.Cover,IslandPalette.Button})
+            for(int n=0;n<=8;n++){
+                var bg=UI.Mix(gradient.GradientStops[0].Color,gradient.GradientStops[1].Color,n/8d);
+                CheckIslandInk(gradient==IslandPalette.Cover?IslandPalette.OnCover.Color:IslandPalette.OnAccent.Color,bg);
+            }
+        }
+        static void IslandMaterialChecks(){
+            var previous=UI.Look;
+            try{
+                var p=new Prefs{MotionLevel=2};UI.ValidateMaterials(p);
+                int count=0;
+                for(int t=0;t<UI.Themes.Length;t++){
+                    p.Theme=t;
+                    foreach(var accent in new[]{"#000000","#FFFFFF","#00FF00","#FF00FF","#6442A4",UI.ThemeDefaultAccents[t]})
+                    foreach(int opacity in new[]{64,98})
+                    foreach(int blur in new[]{0,48}){
+                        if(t==3){p.Accent=accent;p.GlassOpacity=opacity;p.Blur=blur;}
+                        else{var m=UI.Material(p,t);m.Glass=true;m.Accent=accent;m.Opacity=opacity;m.Blur=blur;}
+                        UI.ApplyLook(p);CheckIslandRamp();count++;
+                        if(UI.MaterialAccent(p,t)!=accent)throw new InvalidOperationException("Changed saved accent");
+                    }
+                }
+                Check(count==192,"island labels, metrics and icons retain contrast across 192 material combinations on dark and light desktops");
+            }finally{UI.ApplyLook(previous);}
+        }
         static void IslandThemeChecks(){
+            HiddenIslandChecks();IslandMaterialChecks();
             var previous=UI.Look;
             var p=new Prefs{Theme=3,MotionLevel=2,IslandEnabled=true};
             UI.ApplyLook(p);
@@ -74,28 +164,30 @@ namespace Xingyu {
                 }
                 p.Theme=2;UI.ApplyLook(p);
                 var stars=Pixels(Paint(new Horizon(),865,151));
-                Check(SkyLife.AnimatedTheme&&UI.ThemeIsLight(2)&&UI.B(UI.Blue).Color.G>UI.B(UI.Blue).Color.R&&
-                    UI.B(UI.White).Color.G>UI.B(UI.White).Color.R&&
+                Check(UI.Themes.Length==8&&UI.Themes[2]=="鎏金山月"&&SkyLife.AnimatedTheme&&!UI.ThemeIsLight(2)&&
+                    UI.B(UI.Blue).Color.R>UI.B(UI.Blue).Color.B&&UI.B(UI.White).Color.R>220&&
                     IslandPalette.Contrast(UI.B(UI.White).Color,UI.NightBase(2,1))>6,
-                    "jade uses readable dark teal labels and jade controls");
-                int bright=0,green=0,dark=0;
-                for(int y=20;y<120;y++)for(int x=620;x<750;x++){
+                    "moonlight keeps eight themes and uses readable ivory labels and gold controls");
+                int moon=0,reflection=0,night=0;
+                for(int y=0;y<151;y++)for(int x=0;x<865;x++){
                     int i=(y*865+x)*4;
-                    if(stars[i+2]>175&&stars[i+1]>195&&stars[i]>170)bright++;
-                    if(stars[i+1]>stars[i+2]+12&&stars[i+1]>stars[i]+5)green++;
-                    if(stars[i+2]<40&&stars[i+1]<42)dark++;
+                    if(stars[i+2]>190&&stars[i+2]>stars[i]+40&&stars[i+1]>125){
+                        if(y<90&&x>620&&x<715)moon++;
+                        if(y>110&&x>600&&x<730)reflection++;
+                    }
+                    if(stars[i+2]<60&&stars[i+1]<60)night++;
                 }
-                Check(bright>1200&&green>200&&dark<100,"jade illustration is bright with visible celadon glaze");
+                Check(moon>1600&&reflection>80&&night>44000,"golden moon and lake reflection stand out over the dark surrounding mountains");
                 foreach(bool games in new[]{false,true}){
                     var banner=new SkyLife(games);
                     Paint(banner,865,games?119:151);
-                    Check(banner.TestJadeLights(),"jade "+(games?"games":"home")+" lights start and release every clock");
+                    Check(banner.TestMoonlight(),"obsidian "+(games?"games":"home")+" lights start and release every clock");
                 }
                 var saved=p.Clone();UI.Material(saved,2).Accent="#81DFDA";UI.Material(saved,2).Opacity=72;
                 UI.Material(saved,2).Blur=11;saved.IslandExpandMode=2;
                 string raw=Json.Write(saved);UI.ApplyLook(saved);
                 Check(Json.Write(saved)==raw&&UI.AccentHex=="#81DFDA"&&UI.OpacitySetting==72&&UI.BlurSetting==11,
-                    "new jade skin keeps custom material, identity, interaction and all other preferences");
+                    "moonlight skin keeps custom material, identity, interaction and all other preferences");
             }finally{
                 foreach(var f in faces)f.Stop();UI.ApplyLook(previous);
             }
@@ -264,21 +356,21 @@ namespace Xingyu {
                 Populate(h);p.Theme=2;p.Quality=4;UI.ApplyLook(p);
                 var w=new Library(h);h.Window=w;
                 var root=(FrameworkElement)w.Content;w.Content=null;
-                w.Navigate("首页");w.ExampleClock();Save(Paint(root,w.Width,w.Height),"jade-home");
-                w.Navigate("游戏库");w.ExampleClock();Save(Paint(root,w.Width,w.Height),"jade-games");
-                w.Navigate("灵动岛");Save(Paint(root,w.Width,w.Height),"jade-island");
+                w.Navigate("首页");w.ExampleClock();Save(Paint(root,w.Width,w.Height),"obsidian-home");
+                w.Navigate("游戏库");w.ExampleClock();Save(Paint(root,w.Width,w.Height),"obsidian-games");
+                w.Navigate("灵动岛");Save(Paint(root,w.Width,w.Height),"obsidian-island");
                 var sampleToggle=(Button)LogicalTreeHelper.FindLogicalNode(root,"IslandExampleToggle");
                 sampleToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Save(Paint(root,w.Width,w.Height),"jade-compact");
-                w.TabForTest(1);Save(Paint(root,w.Width,w.Height),"jade-settings");
+                Save(Paint(root,w.Width,w.Height),"obsidian-compact");
+                w.TabForTest(1);Save(Paint(root,w.Width,w.Height),"obsidian-settings");
                 var dock=new Shelf(h);h.Dock=dock;
                 var view=(FrameworkElement)dock.Content;dock.Content=null;dock.RefreshShelf();
-                Save(Paint(view,dock.Width,dock.Height),"jade-dock");
+                Save(Paint(view,dock.Width,dock.Height),"obsidian-dock");
                 p.Theme=1;UI.ApplyLook(p);w.Navigate("灵动岛");Save(Paint(root,w.Width,w.Height),"petal-island");
                 w.EndTest();
             }
             UI.ApplyLook(previous);
-            Console.WriteLine("Rendered all island themes and jade views with synthetic data.");
+            Console.WriteLine("Rendered all island themes and obsidian views with synthetic data.");
         }
     }
 }

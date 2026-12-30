@@ -55,7 +55,7 @@ namespace Xingyu {
                 var legacy=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};
                 legacy.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#72ADFF"};
                 UI.ValidateMaterials(legacy);
-                Check(legacy.ThemeDesignRevision==10&&UI.Material(legacy,0).Glass&&UI.Material(legacy,0).Accent==UI.ThemeDefaultAccents[0]&&legacy.Accent=="#B72F65"&&legacy.GlassOpacity==64&&legacy.Blur==48,
+                Check(legacy.ThemeDesignRevision==11&&UI.Material(legacy,0).Glass&&UI.Material(legacy,0).Accent==UI.ThemeDefaultAccents[0]&&legacy.Accent=="#B72F65"&&legacy.GlassOpacity==64&&legacy.Blur==48,
                     "redesign migration replaces only old non-crystal materials");
                 UI.Material(legacy,0).Accent="#EFBA52";UI.ValidateMaterials(legacy);
                 Check(UI.Material(legacy,0).Accent=="#EFBA52","material migration only runs once");
@@ -68,7 +68,7 @@ namespace Xingyu {
                 upgrade.ThemeMaterials["7"]=new ThemeMaterial{Glass=false,Accent="#000000"};
                 upgrade.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
                 UI.ValidateMaterials(upgrade);
-                Check(upgrade.ThemeDesignRevision==10&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
+                Check(upgrade.ThemeDesignRevision==11&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
                     UI.Material(upgrade,1).Accent=="#AABBCC"&&UI.Material(upgrade,2).Accent=="#DCB055"&&UI.Material(upgrade,6).Accent=="#9C7744"&&new[]{0,4,5,7}.All(n=>UI.Material(upgrade,n).Accent==UI.ThemeDefaultAccents[n]&&UI.Material(upgrade,n).Glass)&&upgrade.Accent=="#B72F65"&&upgrade.ThemeMaterials.Count==7,
                     "replace only four retired themes while preserving the four kept themes");
                 var reference=new Prefs{Theme=4,ThemeDesignRevision=4};
@@ -76,20 +76,20 @@ namespace Xingyu {
                 reference.ThemeMaterials["4"]=new ThemeMaterial{Glass=true,Accent="#1264DC",Opacity=96,Blur=10};
                 reference.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
                 UI.ValidateMaterials(reference);
-                Check(reference.ThemeDesignRevision==10&&UI.Material(reference,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(reference,0).Glass&&UI.Material(reference,0).Opacity==UI.DefaultOpacity[0]&&UI.Material(reference,0).Blur==UI.DefaultBlur[0]&&
+                Check(reference.ThemeDesignRevision==11&&UI.Material(reference,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(reference,0).Glass&&UI.Material(reference,0).Opacity==UI.DefaultOpacity[0]&&UI.Material(reference,0).Blur==UI.DefaultBlur[0]&&
                    UI.Material(reference,4).Accent==UI.ThemeDefaultAccents[4]&&UI.Material(reference,4).Opacity==UI.DefaultOpacity[4]&&UI.Material(reference,4).Blur==UI.DefaultBlur[4]&&UI.Material(reference,6).Accent=="#9C7744",
                    "retire old hardware theme slots but preserve other customized themes");
                 var pastel=new Prefs{Theme=7,ThemeDesignRevision=5};
                 foreach(int t in new[]{0,1,2,4,5,6,7})pastel.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
                 UI.ValidateMaterials(pastel);
-                Check(pastel.ThemeDesignRevision==10&&pastel.Theme==7&&new[]{0,4,5,7}.All(t=>UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent==UI.ThemeDefaultAccents[t])&&
+                Check(pastel.ThemeDesignRevision==11&&pastel.Theme==7&&new[]{0,4,5,7}.All(t=>UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent==UI.ThemeDefaultAccents[t])&&
                     new[]{1,2,6}.All(t=>!UI.Material(pastel,t).Glass&&UI.Material(pastel,t).Accent=="#AB12CC"&&UI.Material(pastel,t).Opacity==91&&UI.Material(pastel,t).Blur==7),
                     "older migration removes retired palettes while preserving unretired themes");
                 var candy=new Prefs{Theme=5,ThemeDesignRevision=6};
                 candy.ThemeMaterials["5"]=new ThemeMaterial{Accent="#9165C8",Opacity=76,Blur=42};
                 candy.ThemeMaterials["1"]=new ThemeMaterial{Accent="#B74478",Opacity=77,Blur=34};
                 UI.ValidateMaterials(candy);
-                Check(candy.ThemeDesignRevision==10&&UI.Material(candy,5).Accent==UI.ThemeDefaultAccents[5]&&UI.Material(candy,5).Opacity==UI.DefaultOpacity[5]&&UI.Material(candy,1).Opacity==77,
+                Check(candy.ThemeDesignRevision==11&&UI.Material(candy,5).Accent==UI.ThemeDefaultAccents[5]&&UI.Material(candy,5).Opacity==UI.DefaultOpacity[5]&&UI.Material(candy,1).Opacity==77,
                     "macaron redesign migrates the old default accent and opacity without changing cherry");
                 UI.ApplyLook(candy);
                 Check(UI.B("#0D152A").Color.G>UI.B("#0D152A").Color.R&&UI.B("#192A44").Color.R>UI.B("#192A44").Color.B&&
@@ -98,7 +98,7 @@ namespace Xingyu {
                 var retired=new Prefs{Theme=4,ThemeDesignRevision=7,Accent="#B72F65",GlassOpacity=67,Blur=44};
                 foreach(int t in new[]{0,1,2,4,5,6,7})retired.ThemeMaterials[t.ToString()]=new ThemeMaterial{Glass=false,Accent="#AB12CC",Opacity=91,Blur=7};
                 UI.ValidateMaterials(retired);
-                Check(retired.ThemeDesignRevision==10&&new[]{0,4}.All(t=>UI.Material(retired,t).Glass&&UI.Material(retired,t).Accent==UI.ThemeDefaultAccents[t])&&
+                Check(retired.ThemeDesignRevision==11&&new[]{0,4}.All(t=>UI.Material(retired,t).Glass&&UI.Material(retired,t).Accent==UI.ThemeDefaultAccents[t])&&
                     new[]{1,2,5,6,7}.All(t=>UI.Material(retired,t).Accent=="#AB12CC"&&!UI.Material(retired,t).Glass)&&retired.Accent=="#B72F65"&&retired.GlassOpacity==67&&retired.Blur==44,
                     "coast and silk update replaces only the two former hardware theme slots");
                 var refined=new Prefs{Theme=1,ThemeDesignRevision=8};
@@ -107,21 +107,33 @@ namespace Xingyu {
                 refined.ThemeMaterials["2"]=new ThemeMaterial{Accent="#AFBCDA",Opacity=92,Blur=15};
                 refined.ThemeMaterials["4"]=new ThemeMaterial{Accent="#6FBDDA",Opacity=89,Blur=31};
                 UI.ValidateMaterials(refined);
-                Check(refined.ThemeDesignRevision==10&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
-                    UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&UI.ThemeIsLight(2),
-                    "porcelain silk and jade renovation updates only their former defaults; retains custom schemes");
-                var jadeDefault=new Prefs{Theme=2,ThemeDesignRevision=9};
-                jadeDefault.ThemeMaterials["2"]=new ThemeMaterial{Accent="#E5BD61",Opacity=94,Blur=18};
+                Check(refined.ThemeDesignRevision==11&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
+                    UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&!UI.ThemeIsLight(2),
+                    "porcelain, silk and gold renovation updates only their former defaults; retains custom schemes");
+                var jadeDefault=new Prefs{Theme=2,ThemeDesignRevision=10,IslandScale=125,IslandExpandMode=2,
+                    IslandEnabled=true,RandomThemeOnLogin=true,LastLoginTheme=2};
+                jadeDefault.ThemeShuffle.AddRange(new[]{5,1,4});
+                jadeDefault.ThemeMaterials["2"]=new ThemeMaterial{Glass=true,Accent="#267D71",Opacity=86,Blur=30};
                 UI.ValidateMaterials(jadeDefault);
-                Check(jadeDefault.ThemeDesignRevision==10&&jadeDefault.Theme==2&&UI.Material(jadeDefault,2).Accent==UI.ThemeDefaultAccents[2]&&
-                    UI.Material(jadeDefault,2).Opacity==UI.DefaultOpacity[2]&&UI.Material(jadeDefault,2).Blur==UI.DefaultBlur[2],
-                    "jade migrates only retired gold default values");
-                var jadeCustom=new Prefs{Theme=2,ThemeDesignRevision=9};
+                var gold=UI.Material(jadeDefault,2);
+                Check(jadeDefault.ThemeDesignRevision==11&&jadeDefault.Theme==2&&gold.Accent=="#E5BD61"&&gold.Opacity==94&&gold.Blur==18&&
+                    gold.Glass&&jadeDefault.ThemeShuffle.SequenceEqual(new[]{5,1,4})&&jadeDefault.LastLoginTheme==2&&jadeDefault.RandomThemeOnLogin&&
+                    jadeDefault.IslandScale==125&&jadeDefault.IslandExpandMode==2&&jadeDefault.IslandEnabled,
+                    "1.2.8 celadon defaults migrate without changing shuffle, island scale, interactions or the selected slot");
+                var jadeCustom=new Prefs{Theme=2,ThemeDesignRevision=10};
                 jadeCustom.ThemeMaterials["2"]=new ThemeMaterial{Glass=false,Accent="#815B9A",Opacity=75,Blur=12};
                 UI.ValidateMaterials(jadeCustom);
                 Check(jadeCustom.Theme==2&&!UI.Material(jadeCustom,2).Glass&&UI.Material(jadeCustom,2).Accent=="#815B9A"&&
                     UI.Material(jadeCustom,2).Opacity==75&&UI.Material(jadeCustom,2).Blur==12,
-                    "jade migration preserves customized glass, accent, opacity and blur");
+                    "1.2.8 migration preserves customized glass, accent, opacity and blur");
+                foreach(int revision in new[]{9,10,11}){
+                    var mixed=new Prefs{Theme=2,ThemeDesignRevision=revision};
+                    mixed.ThemeMaterials["2"]=new ThemeMaterial{Glass=false,Accent="#267D71",Opacity=86,Blur=12};
+                    UI.ValidateMaterials(mixed);var m=UI.Material(mixed,2);
+                    string once=Json.Write(mixed);UI.ValidateMaterials(mixed);
+                    Check(m.Accent==(revision==10?"#E5BD61":"#267D71")&&m.Opacity==(revision==10?94:86)&&
+                        !m.Glass&&m.Blur==12&&once==Json.Write(mixed),"per-field migration applies only once for revision "+revision);
+                }
                 refined.Theme=0;UI.ApplyLook(refined);
                 Check(UI.B("#FDFBFC").Color.R>240&&UI.B(UI.White).Color.R<110&&UI.B("#0D152A").Color.G<45,"silk uses ivory content text and a dark red sidebar with light brand");
                 var p=new Prefs{Theme=3,Accent="#B72F65",GlassOpacity=64,Blur=48};

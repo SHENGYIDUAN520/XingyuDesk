@@ -247,7 +247,7 @@ namespace Xingyu {
         }
         public void UpdateTrack(IslandTrack value){
             bool wasPlaying=Playing;
-            var oldCover=track==null?null:track.Cover;
+            var oldCover=wasPlaying?track.Cover:null;
             track=value;
             if(!Playing)inspectStatus=false;
             ShowMusic.Visibility=Playing?Visibility.Visible:Visibility.Collapsed;
@@ -271,7 +271,7 @@ namespace Xingyu {
             Resume.Visibility=resume?Visibility.Visible:Visibility.Collapsed;
             effects.Visibility=resume?Visibility.Collapsed:Visibility.Visible;
             SetBusy(false);
-            if(wasPlaying!=Playing)LayoutFace(true);
+            if(wasPlaying!=Playing)LayoutFace(IsLoaded&&IsVisible);
         }
         public void SetBusy(bool busy){
             Seek.Bind(track,busy);
@@ -310,7 +310,7 @@ namespace Xingyu {
             AnimateWaves();
         }
         public void AnimateWaves(){
-            bool run=!disposed&&Playing&&!Expanded&&Motion.Full&&IsVisible;
+            bool run=!disposed&&send!=null&&Playing&&!Expanded&&Motion.Full&&IsVisible;
             int rate=!run?0:Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):24;
             if(rate==waveRate)return;
             waveRate=rate;

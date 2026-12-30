@@ -15,6 +15,7 @@ namespace Xingyu {
         Button Switch(bool value,string hint,Action click) {
             var track=UI.Box(null,value?"#6288FF":"#3C4C69",12);
             var circle=UI.Box(null,value?"#FFFFFF":"#D1DEF4",9);
+            if(value&&UI.Theme==2)circle.Background=UI.Paint(UI.Parse("#111521"));
             circle.Width=circle.Height=16;circle.VerticalAlignment=VerticalAlignment.Center;
             circle.HorizontalAlignment=value?HorizontalAlignment.Right:HorizontalAlignment.Left;
             circle.Margin=new Thickness(3);track.Child=circle;
@@ -277,9 +278,9 @@ namespace Xingyu {
                 UI.Row(UI.Margin(automatic,0,0,16),slider,value),note);
         }
         void IslandSettings(){
-            var shade=UI.Parse(P.Theme==2?"#387AB8AC":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
+            var shade=UI.Parse(P.Theme==2?"#160D121D":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
             var veil=new Border{CornerRadius=new CornerRadius(16),Background=UI.Paint(shade)};
-            var stage=UI.Layers(new Horizon(),veil);
+            var stage=UI.Layers(new Horizon{IslandPreview=true},veil);
             stage.Height=202;stage.ClipToBounds=true;
             var examples=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,IsHitTestVisible=false};
             for(int i=0;i<2;i++){

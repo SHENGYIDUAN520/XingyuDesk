@@ -8,8 +8,8 @@ using System.Windows.Shapes;
 
 namespace Xingyu {
     static partial class UI {
-        public static readonly string[] Themes={"绯月华章","樱雾绮梦","青瓷听雨","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打"};
-        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","碧玉雨纹","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷"};
+        public static readonly string[] Themes={"绯月华章","樱雾绮梦","鎏金山月","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打"};
+        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","墨岭金辉","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷"};
         public static readonly string[] Levels={"完整","轻柔","关闭"};
         public static int Theme {get;private set;}
         static readonly Dictionary<string,LinearGradientBrush> gradients=new Dictionary<string,LinearGradientBrush>();
@@ -18,15 +18,16 @@ namespace Xingyu {
             Color c=(Color)ColorConverter.ConvertFromString(value);
             if(theme==3)return Crystal(value,c);
             if(theme==1&&theme==Theme)return PetalTint(value,c);
-            if(theme==Theme)return LightThemeTint(value,c,theme);
+            if(theme==Theme&&ThemeIsLight(theme))return LightThemeTint(value,c,theme);
             Color tinted=c;
             if(c.B>c.G&&c.B>c.R&&c.B-c.R>=6){
                 double r=c.R,g=c.G,b=c.B;
                 if(theme==1)tinted=Color.FromArgb(c.A,(byte)(r*.53+b*.47),(byte)(g*.71+r*.29),(byte)(b*.97+r*.03));
+                else if(theme==2){double l=.2126*r+.7152*g+.0722*b;tinted=Color.FromArgb(c.A,(byte)Math.Min(255,l*1.12+5),(byte)Math.Min(255,l*.98+2),(byte)Math.Min(255,l*.79+4));}
                 else {double l=.2126*r+.7152*g+.0722*b;var hue=NightBase(theme,3);
                     tinted=Color.FromArgb(c.A,(byte)Math.Min(255,l*.87+hue.R*.13),(byte)Math.Min(255,l*.87+hue.G*.13),(byte)Math.Min(255,l*.87+hue.B*.13));}
             }
-            return tinted;
+            return theme==Theme&&theme==2?ObsidianTint(value,tinted):tinted;
         }
         public static void ApplyLook(Prefs p){
             if(p.Theme<0||p.Theme>=Themes.Length)p.Theme=0;
@@ -63,7 +64,7 @@ namespace Xingyu {
         }
     }
 
-    // Compact vector previews keep the other two colorways visible at all times.
+    // Render each theme independently from the current palette.
     sealed class Swatch:FrameworkElement {
         public int Scheme;
         protected override void OnRender(DrawingContext d){
@@ -79,9 +80,11 @@ namespace Xingyu {
             d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),11,11));
             d.PushTransform(new ScaleTransform(ActualWidth/270,ActualHeight/82));
             d.DrawRectangle(new LinearGradientBrush(color(sky[t]),color(horizon[t]),83),null,new Rect(0,0,270,82));
+            d.PushTransform(new ScaleTransform(1,ActualWidth*82/(ActualHeight*270),190,30));
             d.DrawEllipse(new RadialGradientBrush(color("#AAFFFFFF"),color("#00FFFFFF")),null,new Point(190,30),47,47);
             d.DrawEllipse(fill("#F8FFFD"),null,new Point(190,30),11,11);
             d.DrawGeometry(null,new Pen(fill("#BDFFFFFF"),.8),Geometry.Parse("M 177,33 Q 132,55 202,29 Q 239,12 201,24"));
+            d.Pop();
             d.DrawGeometry(fill(dark[t]),null,Geometry.Parse("M 88,77 L 129,35 L 149,46 L 155,43 L 187,64 L 216,50 L 223,52 L 262,24 L 270,29 V 83 H 88 Z"));
             d.DrawGeometry(fill(baseTone[t]),null,Geometry.Parse("M 42,82 L 78,34 L 121,60 L 139,57 L 197,82 L 221,65 L 233,64 L 270,40 V 84 H 40 Z"));
             d.DrawRectangle(new LinearGradientBrush(color(baseTone[t]),color("#00152848"),0),null,new Rect(0,0,233,82));
@@ -177,7 +180,7 @@ namespace Xingyu {
                 option.Name="GlobalMotion"+i;option.Margin=new Thickness(8,0,0,0);buttons.Children.Add(option);
             }
             string note=!SystemParameters.ClientAreaAnimation?"Windows 已关闭动画，当前使用静态界面":
-                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，晶透星光与青瓷雨纹在前台流动":
+                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，晶透星光与湖面金辉在前台流动":
                 P.MotionLevel==1?"保留短暂淡入淡出，停止位移、放大和场景循环":"立即切换页面，保留按钮高亮与键盘焦点";
             Button profile=null;
             profile=UI.LabelBtn(UI.Down,Motion.Profiles[Motion.NormalizeProfile(P.GlobalMotionStyle)],delegate{

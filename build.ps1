@@ -11,7 +11,7 @@ $src = @('AudioSpectrum.cs','DockMotion.cs','ReleaseChecker.cs','BootTheme.cs','
 $opt = @('/nologo','/utf8output','/codepage:65001','/platform:x64','/optimize+','/win32icon:Xingyu.ico','/win32manifest:app.manifest','/resource:Theme.xaml,Theme.xaml','/resource:Xingyu.ico,Xingyu.ico','/resource:Mark.png,Mark.png')
 $metadata=Join-Path $env:WINDIR 'System32\WinMetadata'
 $ref+=@("/r:$net\System.Runtime.dll","/r:$net\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Media.winmd","/r:$metadata\Windows.Storage.winmd")
-$src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs','IslandSeekBar.cs','IslandPalette.cs')
+$src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs','IslandSeekBar.cs','IslandPalette.cs','Obsidian.cs')
 $src+=@('GpuCanvas.cs','SceneBatch.cs','SceneWorker.cs','SceneArt.cs')
 $opt+='/resource:Scenes.hlsl,Scenes.hlsl'
 New-Item -ItemType Directory -Path '..\build' -Force | Out-Null

@@ -108,11 +108,12 @@ namespace Xingyu {
             var text=T(label,13,primary?White:Pale,true);
             var row=Row(code==null?null:Margin(Glyph(code,14,primary?White:Blue),0,0,8),text);
             var b=Btn(Center(row),click,null,primary?"#536FEA":"#243553");
-            if(primary&&IsLightPalette){
-                text.Foreground=Brushes.White;
-                if(row.Children.Count>1&&row.Children[0] is TextBlock)((TextBlock)row.Children[0]).Foreground=Brushes.White;
+            if(primary){
+                var foreground=Theme==2?Paint(Parse("#111521")):Brushes.White;
+                text.Foreground=foreground;
+                if(row.Children.Count>1&&row.Children[0] is TextBlock)((TextBlock)row.Children[0]).Foreground=foreground;
+                b.Background=Gradient("#416FD9","#6850D5",16);b.BorderBrush=B("#7FA1C4FF");
             }
-            if(primary){b.Background=Gradient("#416FD9","#6850D5",16);b.BorderBrush=B("#7FA1C4FF");}
             b.Padding=new Thickness(13,0,13,0);b.Height=35;return b;
         }
         public static Border Tag(string s,string fg=Blue,string bg="#263858"){
