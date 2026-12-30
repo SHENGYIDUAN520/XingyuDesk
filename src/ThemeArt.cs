@@ -2,8 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Media;
 namespace Xingyu {
-    // Seven original retained-vector art directions. No bitmaps, wallpaper capture,
-    // shader loops or per-frame randomization. The crystal theme keeps its former art.
+    // Seven vector landscapes. Illustrated headers and crystal use their own renderers.
     static partial class ThemeArt {
         static Brush B(string color){return UI.Paint(UI.Parse(color));}
         static Pen P(string color,double width){var p=new Pen(B(color),width);p.Freeze();return p;}
@@ -55,8 +54,9 @@ namespace Xingyu {
             for(int i=0;i<8;i++){double a=(i+.15)*Math.PI/4;d.DrawLine(P("#FFFDF3",1.5),new Point(x,y),new Point(x+Math.Cos(a)*r*.73,y+Math.Sin(a)*r*.73));}
             d.DrawEllipse(B("#FFFCEF"),null,new Point(x,y),r*.10,r*.10);
         }
-        internal static void Hero(DrawingContext d,int theme,double width,double height){
-            if(theme==2){Obsidian.Hero(d,width,height);return;}
+        internal static void Hero(DrawingContext d,int theme,double width,double height,double dpi,bool tile,bool island=false){
+            if(UI.Illustrated(theme)){IllustratedArt.Hero(d,theme,width,height,dpi,tile,island);return;}
+            if(theme==2){Obsidian.Hero(d,width,height,island);return;}
             d.PushTransform(new ScaleTransform(width/850,height/152));
             // Island previews and theme tiles are taller than the home banner.
             // Keep circular details round while the background fills its bounds.

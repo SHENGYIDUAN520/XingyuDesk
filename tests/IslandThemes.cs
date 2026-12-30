@@ -11,6 +11,13 @@ namespace Xingyu {
     sealed partial class SkyLife {
         // Exercise the retained clocks on an isolated visual tree, without activating a
         // window or changing the foreground application on the user's desktop.
+        internal bool TestGardenLights(){
+            Begin();
+            var shifts=sky.Children.OfType<FrameworkElement>().Select(f=>f.RenderTransform as TranslateTransform).ToList();
+            bool moving=Active&&shifts.Count>0&&shifts.All(t=>t!=null&&t.HasAnimatedProperties);
+            Stop();
+            return moving&&!Active&&sky.Children.Count==0&&shifts.All(t=>!t.HasAnimatedProperties);
+        }
         internal bool TestMoonlight(){
             Begin();
             var motion=sky.Children.OfType<Border>().Last().RenderTransform as TranslateTransform;
@@ -53,7 +60,7 @@ namespace Xingyu {
                             throw new InvalidOperationException("Island lost state at theme "+theme+", scale "+size);
                     }
                     Check(handle!=IntPtr.Zero&&(Displays.GetWindowLong(handle,-20)&0x08000080)==0x08000080,
-                        "eight themes and four scales keep native island, drag, original cover and non-activating style without reading media");
+                        "all themes and four scales keep native island, drag, original cover and non-activating style without reading media");
                     face.Seek.Cancel();face.SetBusy(true);
                     h.P.Theme=2;UI.ApplyLook(h.P);window.Configure(true);
                     Check(!face.Pause.IsEnabled&&!face.Seek.Interactive,"changing to moonlight preserves in-flight command lock");
@@ -107,11 +114,60 @@ namespace Xingyu {
                         if(UI.MaterialAccent(p,t)!=accent)throw new InvalidOperationException("Changed saved accent");
                     }
                 }
-                Check(count==192,"island labels, metrics and icons retain contrast across 192 material combinations on dark and light desktops");
+                Check(count==UI.Themes.Length*24,"island labels, metrics and icons retain contrast across all material combinations on dark and light desktops");
             }finally{UI.ApplyLook(previous);}
         }
+        static void IllustratedChecks(){
+            Check(UI.ThemeOrder.OrderBy(t=>t).SequenceEqual(Enumerable.Range(0,10))&&UI.Themes.Length==10&&
+                UI.Themes[8]=="月蝶花庭"&&UI.Themes[9]=="紫翼花语"&&UI.ThemeCaptions.Length==10&&
+                UI.MaterialThemes.SequenceEqual(Enumerable.Range(0,10).Where(t=>t!=3)),
+                "ten selectable themes keep unique storage IDs and separate materials");
+            var old=UI.Look;
+            try{
+                foreach(int t in new[]{8,9}){
+                    UI.ApplyLook(new Prefs{Theme=t});
+                    var full=IllustratedArt.Image(t,4096);
+                    Check(full.PixelWidth==3072&&full.PixelHeight==(t==8?792:832)&&full.IsFrozen&&
+                        IllustratedArt.Image(t,300).PixelWidth==384&&IllustratedArt.Image(t,300)==IllustratedArt.Image(t,350)&&
+                        IllustratedArt.Image(t,600)==IllustratedArt.Image(t,860)&&IllustratedArt.Image(t,2100)==full,
+                        "embedded art "+t+" uses bounded frozen decode sizes");
+                    Check(UI.IsLightPalette&&UI.ThemeIsLight(t)&&UI.HasGlass&&SkyLife.AnimatedTheme&&
+                        new[]{UI.White,UI.Soft,UI.Blue}.All(key=>PaletteContrast.Ratio(UI.B(key).Color,UI.NightBase(t,0))>=4.5)&&
+                        IslandPalette.Plate.GradientStops.All(stop=>stop.Color.R>190&&stop.Color.G>190&&stop.Color.B>210),
+                        "illustration "+t+" has light panels, readable type and a light island");
+                    foreach(bool game in new[]{false,true}){
+                        var life=new SkyLife(game);
+                        life.DisplayChanged(240);
+                        Check(life.TestGardenLights(),"release foreground clocks on theme "+t+" games="+game);
+                    }
+                    foreach(int percent in new[]{100,110,125,150,175,200,225,250,300,400}){
+                        double dpi=percent/100d;
+                        foreach(int h in new[]{76,119,151}){
+                            bool tile=h==76;int w=tile?161:865;
+                            Rect rect=IllustratedArt.Placement(t,w,h,tile);
+                            double focus=rect.Left+rect.Width*(t==8?.744:.758);
+                            if(focus<w*.72||focus>w*.90||rect.Top>0||rect.Bottom<h-.01||
+                                Math.Abs(rect.Width/rect.Height-(double)full.PixelWidth/full.PixelHeight)>.001)
+                                throw new InvalidOperationException("Incorrect art placement: "+rect);
+                            var frame=Snapshot(tile?(FrameworkElement)new Swatch{Scheme=t}:new Horizon{Games=h==119},w,h,dpi);
+                            int width=frame.PixelWidth;
+                            var pixels=Pixels(frame);
+                            bool readable=true;int min=255,max=0;
+                            for(int y=14;y<h-14;y+=5)for(int x=16;x<w-10;x+=4){
+                                int i=4*(width*(int)(y*dpi)+(int)(x*dpi));
+                                var colour=Color.FromRgb(pixels[i+2],pixels[i+1],pixels[i]);
+                                if(x<(tile?98:348))readable&=pixels[i+3]>250&&PaletteContrast.Ratio(UI.ThemeTitle(t),colour)>=4.5;
+                                if(x>w*.72){min=Math.Min(min,(int)colour.G);max=Math.Max(max,(int)colour.G);}
+                            }
+                            Check(readable&&max-min>65&&pixels[3]<16,
+                                "illustrated text contrast, image detail and rounded clip "+t+" "+h+" at "+percent+"%");
+                        }
+                    }
+                }
+            }finally{UI.ApplyLook(old);}
+        }
         static void IslandThemeChecks(){
-            HiddenIslandChecks();IslandMaterialChecks();
+            HiddenIslandChecks();IslandMaterialChecks();IllustratedChecks();
             var previous=UI.Look;
             var p=new Prefs{Theme=3,MotionLevel=2,IslandEnabled=true};
             UI.ApplyLook(p);
@@ -164,10 +220,10 @@ namespace Xingyu {
                 }
                 p.Theme=2;UI.ApplyLook(p);
                 var stars=Pixels(Paint(new Horizon(),865,151));
-                Check(UI.Themes.Length==8&&UI.Themes[2]=="鎏金山月"&&SkyLife.AnimatedTheme&&!UI.ThemeIsLight(2)&&
+                Check(UI.Themes.Length==10&&UI.Themes[2]=="鎏金山月"&&SkyLife.AnimatedTheme&&!UI.ThemeIsLight(2)&&
                     UI.B(UI.Blue).Color.R>UI.B(UI.Blue).Color.B&&UI.B(UI.White).Color.R>220&&
                     IslandPalette.Contrast(UI.B(UI.White).Color,UI.NightBase(2,1))>6,
-                    "moonlight keeps eight themes and uses readable ivory labels and gold controls");
+                    "moonlight remains in slot two and uses readable ivory labels and gold controls");
                 int moon=0,reflection=0,night=0;
                 for(int y=0;y<151;y++)for(int x=0;x<865;x++){
                     int i=(y*865+x)*4;
@@ -337,7 +393,7 @@ namespace Xingyu {
                 At(row,face,i<2?8:i==2?370:752,i<2?62+i*54:14);faces.Add(face);
             }
             int index=0;
-            foreach(int t in new[]{3,1,2,0,4,5,6,7}){
+            foreach(int t in UI.ThemeOrder){
                 p.Theme=t;UI.ApplyLook(p);
                 var name=Caption(UI.Themes[t],16,"#F9FAFF",true);
                 var caption=Caption(UI.ThemeCaptions[t],13,"#C0CBE0");
@@ -367,10 +423,19 @@ namespace Xingyu {
                 var view=(FrameworkElement)dock.Content;dock.Content=null;dock.RefreshShelf();
                 Save(Paint(view,dock.Width,dock.Height),"obsidian-dock");
                 p.Theme=1;UI.ApplyLook(p);w.Navigate("灵动岛");Save(Paint(root,w.Width,w.Height),"petal-island");
+                foreach(int t in new[]{8,9}){
+                    string prefix=t==8?"garden-":"wings-";
+                    p.Theme=t;UI.ApplyLook(p);w.Navigate("首页");w.ExampleClock();
+                    Save(Paint(root,w.Width,w.Height),prefix+"home");
+                    w.Navigate("游戏库");Save(Paint(root,w.Width,w.Height),prefix+"games");
+                    w.TabForTest(1);Save(Paint(root,w.Width,w.Height),prefix+"settings");
+                    w.TabForTest(3);Save(Paint(root,w.Width,w.Height),prefix+"island");
+                    dock.RefreshShelf();Save(Paint(view,dock.Width,dock.Height),prefix+"dock");
+                }
                 w.EndTest();
             }
             UI.ApplyLook(previous);
-            Console.WriteLine("Rendered all island themes and obsidian views with synthetic data.");
+            Console.WriteLine("Rendered all island themes, obsidian and illustrated views with synthetic data.");
         }
     }
 }

@@ -163,7 +163,7 @@ namespace Xingyu {
                     if(button==null||!button.IsEnabled)throw new InvalidOperationException("Missing studio action "+name);
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));layout();
                 };
-                for(int i=0;i<8;i++){
+                for(int i=0;i<UI.Themes.Length;i++){
                     h.P.Theme=i;UI.ApplyLook(h.P);
                     int theme=i;
                     w.TabForTest(0);layout();
@@ -213,6 +213,11 @@ namespace Xingyu {
                 h.P.Quality=0;Files.Validate(h.P);UI.ApplyLook(h.P);
                 w.TabForTest(1);layout();click("ThemeChoice1");
                 Check(h.P.Theme==1&&h.P.MotionLevel==2&&!Motion.Enabled,"change themes without re-enabling a legacy off setting");
+                foreach(int t in new[]{8,9}){
+                    click("ThemeChoice"+t);
+                    Check(h.P.Theme==t&&UI.IsLightPalette&&w.Fits&&!Motion.Enabled,
+                        "illustrated light theme "+t+" is selectable without overriding motion off");
+                }
                 click("SettingTab2");click("GlobalMotion0");
                 Check(h.P.Quality==4&&h.P.MotionLevel==0&&h.P.Has(Fx.Bubbles)&&!h.P.EffectsEnabled,
                     "full animation explicitly restores automatic high refresh and retains layers");
@@ -245,7 +250,7 @@ namespace Xingyu {
                     w.ExampleClock();Save(Paint(root,w.Width,w.Height),name);
                     Console.WriteLine(name+" scroll="+w.Overflow);
                 };
-                foreach(int theme in new[]{3,2,5,1}){
+                foreach(int theme in new[]{3,2,5,1,8,9}){
                     h.P.Theme=theme;UI.ApplyLook(h.P);w.Navigate("特效中心");w.ShowGroup(0);
                     w.RecipeForTest(theme==2?1:theme==5||theme==1?2:0);draw("studio-"+theme);
                     if(theme==3){

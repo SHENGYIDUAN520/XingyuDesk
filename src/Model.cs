@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.2.9.0")]
-[assembly: AssemblyFileVersion("1.2.9.0")]
+[assembly: AssemblyVersion("1.2.10.0")]
+[assembly: AssemblyFileVersion("1.2.10.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -121,7 +121,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.2.9";
+        public const string Brand="星屿桌面", Version="1.2.10";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

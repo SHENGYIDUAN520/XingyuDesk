@@ -69,7 +69,7 @@ namespace Xingyu {
                 upgrade.ThemeMaterials["6"]=new ThemeMaterial{Glass=false,Accent="#9C7744",Opacity=91,Blur=15};
                 UI.ValidateMaterials(upgrade);
                 Check(upgrade.ThemeDesignRevision==11&&upgrade.Theme==2&&UI.Material(upgrade,0).Accent==UI.ThemeDefaultAccents[0]&&
-                    UI.Material(upgrade,1).Accent=="#AABBCC"&&UI.Material(upgrade,2).Accent=="#DCB055"&&UI.Material(upgrade,6).Accent=="#9C7744"&&new[]{0,4,5,7}.All(n=>UI.Material(upgrade,n).Accent==UI.ThemeDefaultAccents[n]&&UI.Material(upgrade,n).Glass)&&upgrade.Accent=="#B72F65"&&upgrade.ThemeMaterials.Count==7,
+                    UI.Material(upgrade,1).Accent=="#AABBCC"&&UI.Material(upgrade,2).Accent=="#DCB055"&&UI.Material(upgrade,6).Accent=="#9C7744"&&new[]{0,4,5,7}.All(n=>UI.Material(upgrade,n).Accent==UI.ThemeDefaultAccents[n]&&UI.Material(upgrade,n).Glass)&&upgrade.Accent=="#B72F65"&&upgrade.ThemeMaterials.Count==UI.MaterialThemes.Length,
                     "replace only four retired themes while preserving the four kept themes");
                 var reference=new Prefs{Theme=4,ThemeDesignRevision=4};
                 reference.ThemeMaterials["0"]=new ThemeMaterial{Glass=false,Accent="#AA33CC",Opacity=80,Blur=12};
@@ -110,6 +110,24 @@ namespace Xingyu {
                 Check(refined.ThemeDesignRevision==11&&UI.Material(refined,0).Accent==UI.ThemeDefaultAccents[0]&&UI.Material(refined,1).Opacity==UI.DefaultOpacity[1]&&
                     UI.Material(refined,2).Accent=="#AFBCDA"&&UI.Material(refined,2).Opacity==92&&UI.Material(refined,4).Accent=="#6FBDDA"&&UI.ThemeIsLight(0)&&!UI.ThemeIsLight(2),
                     "porcelain, silk and gold renovation updates only their former defaults; retains custom schemes");
+                var prior=new Prefs{Theme=7,ThemeDesignRevision=11,RandomThemeOnLogin=true,ThemeLoginKey="same-session",LastLoginTheme=7};
+                prior.ThemeShuffle.AddRange(new[]{1,6,0,2});
+                foreach(int t in new[]{0,1,2,4,5,6,7})
+                    prior.ThemeMaterials[t.ToString()]=new ThemeMaterial{Accent="#7755CC",Opacity=71+t,Blur=t,Glass=t%2==1};
+                var original=Json.Write(prior);
+                UI.ValidateMaterials(prior);
+                var migrated=prior.Clone();
+                Check(prior.ThemeMaterials.Count==9&&new[]{8,9}.All(t=>UI.Material(prior,t).Accent==UI.ThemeDefaultAccents[t]&&UI.Material(prior,t).Glass),
+                    "1.2.9 receives only two extra default materials");
+                migrated.ThemeMaterials.Remove("8");migrated.ThemeMaterials.Remove("9");
+                Check(Json.Write(migrated)==original&&!BootTheme.Apply(prior,true,"same-session",new Random(3)),
+                    "1.2.9 upgrade preserves all previous settings, current login and unfinished shuffle");
+                foreach(int t in new[]{8,9}){
+                    prior.Theme=t;UI.Material(prior,t).Accent=t==8?"#226693":"#813884";
+                    var saved=Files.Validate(prior.Clone());
+                    Check(saved.Theme==t&&UI.Material(saved,t).Accent==UI.Material(prior,t).Accent&&
+                        saved.ThemeShuffle.SequenceEqual(prior.ThemeShuffle),"illustrated theme "+t+" survives reload with its own accent");
+                }
                 var jadeDefault=new Prefs{Theme=2,ThemeDesignRevision=10,IslandScale=125,IslandExpandMode=2,
                     IslandEnabled=true,RandomThemeOnLogin=true,LastLoginTheme=2};
                 jadeDefault.ThemeShuffle.AddRange(new[]{5,1,4});
@@ -145,7 +163,7 @@ namespace Xingyu {
                 var crystal=pixels();
                 Check(UI.IsGlass&&UI.HasGlass&&UI.AccentHex=="#B72F65","crystal uses its original independent fields");
                 var variants=new List<byte[]>();var heroFrames=new List<byte[]>();
-                foreach(int i in new[]{0,1,2,4,5,6,7}){
+                foreach(int i in UI.MaterialThemes){
                     p.Theme=i;var m=UI.Material(p,i);m.Opacity=64;m.Blur=0;UI.ApplyLook(p);
                     Check(UI.HasGlass&&!UI.IsGlass&&UI.B("#101B30").Color.A==0&&UI.AccentHex==UI.ThemeDefaultAccents[i],
                         "dark theme "+i+" has transparent base, its own default accent and dark glass");
@@ -177,19 +195,20 @@ namespace Xingyu {
             BootTheme.SetEnabled(cycle,true,"login0");
             Check(!BootTheme.Apply(cycle,true,"login0",random)&&!BootTheme.Apply(cycle,false,"login1",random),"enabling or ordinary restart in same session does not shuffle");
             var chosen=new HashSet<int>();
-            for(int bootIndex=1;bootIndex<=8;bootIndex++){
+            for(int bootIndex=1;bootIndex<=UI.Themes.Length;bootIndex++){
                 int former=cycle.Theme;
                 Check(BootTheme.Apply(cycle,true,"login"+bootIndex,random)&&cycle.Theme!=former&&chosen.Add(cycle.Theme),"new login selects different unvisited theme "+bootIndex);
                 int selected=cycle.Theme;
                 Check(!BootTheme.Apply(cycle,true,"login"+bootIndex,random)&&cycle.Theme==selected,"repeated startup in same login preserves theme "+bootIndex);
             }
-            int last=cycle.Theme;Check(chosen.Count==UI.Themes.Length&&BootTheme.Apply(cycle,true,"login9",random)&&cycle.Theme!=last,"all eight styles visited per shuffled bag without repeat");
+            string nextLogin="login"+(UI.Themes.Length+1);
+            int last=cycle.Theme;Check(chosen.Count==UI.Themes.Length&&BootTheme.Apply(cycle,true,nextLogin,random)&&cycle.Theme!=last,"all styles visited per shuffled bag without repeat");
             var persisted=Files.Validate(cycle.Clone());
-            Check(persisted.RandomThemeOnLogin&&persisted.ThemeLoginKey=="login9"&&persisted.ThemeShuffle.SequenceEqual(cycle.ThemeShuffle)&&persisted.LastLoginTheme==cycle.LastLoginTheme,"startup shuffle persists in preferences");
+            Check(persisted.RandomThemeOnLogin&&persisted.ThemeLoginKey==nextLogin&&persisted.ThemeShuffle.SequenceEqual(cycle.ThemeShuffle)&&persisted.LastLoginTheme==cycle.LastLoginTheme,"startup shuffle persists in preferences");
             string key=BootTheme.CurrentLoginKey();
             Check(!String.IsNullOrEmpty(key)&&key==BootTheme.CurrentLoginKey(),"Windows logon identity stable across repeated reads");
-            BootTheme.SetEnabled(cycle,false,"login9");
-            Check(!BootTheme.Apply(cycle,true,"login10",random),"disable startup shuffle keeps selected theme");
+            BootTheme.SetEnabled(cycle,false,nextLogin);
+            Check(!BootTheme.Apply(cycle,true,"anotherLogin",random),"disable startup shuffle keeps selected theme");
             Files.Data=Path.Combine(target,"profile-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Files.Data);
             File.WriteAllText(Files.Config,"{\"Schema\":2,\"Pins\":[\"local-a\"],\"PinsSet\":true,\"Theme\":2,\"Size\":2,\"Gap\":60,\"FutureField\":\"keep\"}");
@@ -359,7 +378,7 @@ namespace Xingyu {
                 h.P.Theme=theme;
                 // deliberately customize every theme, then restore just the selected one.
                 h.P.Accent="#B72F65";h.P.GlassOpacity=64;h.P.Blur=48;
-                foreach(int n in new[]{0,1,2,4,5,6,7}){var m=UI.Material(h.P,n);m.Glass=false;m.Accent="#AB42CD";m.Opacity=98;m.Blur=0;}
+                foreach(int n in UI.MaterialThemes){var m=UI.Material(h.P,n);m.Glass=false;m.Accent="#AB42CD";m.Opacity=98;m.Blur=0;}
                 h.P.AudioStyle=2;h.P.GlobalMotionSpeed=60;
                 UI.ApplyLook(h.P);w.TabForTest(1);layout();
                 var expected=h.P.Clone();
@@ -392,7 +411,7 @@ namespace Xingyu {
                 "additional categories get a slim, usable scrollbar");
             w.NavScrollForTest.ScrollToBottom();layout();
             Check(w.NavScrollForTest.VerticalOffset>0&&w.NavFooterForTest.Children.OfType<Button>().Last().IsEnabled,"long sidebar can scroll; footer remains enabled");
-            foreach(int t in new[]{0,1,2,3,4,5,6,7}){
+            foreach(int t in UI.ThemeOrder){
                 h.P.Theme=t;UI.ApplyLook(h.P);
                 var quiet=((SolidColorBrush)Application.Current.Resources["XYNavThumb"]).Color;
                 var hover=((SolidColorBrush)Application.Current.Resources["XYNavHover"]).Color;
@@ -482,7 +501,7 @@ namespace Xingyu {
             Check(pill!=null&&pill.ActualWidth<=3.5,"main scrollbar idle pill is three DIP wide");
             w.MainScrollForTest.ScrollToBottom();layout();
             Check(w.MainScrollForTest.VerticalOffset>100,"main page can scroll to bottom while preserving nav");
-            foreach(int t in new[]{0,1,2,3,4,5,6,7}){
+            foreach(int t in UI.ThemeOrder){
                 h.P.Theme=t;UI.ApplyLook(h.P);
                 var quiet=((SolidColorBrush)Application.Current.Resources["XYMainThumb"]).Color;
                 var hover=((SolidColorBrush)Application.Current.Resources["XYMainHover"]).Color;

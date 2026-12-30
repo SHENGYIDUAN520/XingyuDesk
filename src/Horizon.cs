@@ -15,8 +15,7 @@ namespace Xingyu {
             if(ActualWidth<2||ActualHeight<2)return;
             if(!UI.IsGlass){
                 d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),16,16));
-                if(UI.Theme==2&&IslandPreview)Obsidian.Hero(d,ActualWidth,ActualHeight,true);
-                else ThemeArt.Hero(d,UI.Theme,ActualWidth,ActualHeight);
+                ThemeArt.Hero(d,UI.Theme,ActualWidth,ActualHeight,VisualTreeHelper.GetDpi(this).DpiScaleX,false,IslandPreview);
                 d.Pop();return;
             }
             var rng=new Random(Games?97:272);
@@ -120,7 +119,7 @@ namespace Xingyu {
         int motionRate;
         Window owner;
         public bool Active {get;private set;}
-        internal static bool AnimatedTheme{get{return UI.IsGlass||UI.Theme==2;}}
+        internal static bool AnimatedTheme{get{return UI.IsGlass||UI.Theme==2||UI.Illustrated(UI.Theme);}}
         public SkyLife(bool games=false){
             this.games=games;
             Children.Add(new Horizon{Games=games});
@@ -206,9 +205,28 @@ namespace Xingyu {
                 shift.BeginAnimation(TranslateTransform.XProperty,Drift(-4*ratio,4*ratio,1.4+.3*i,.8*i));
             }
         }
+        void GardenLights(){
+            // Keep the artwork static. Only a few small foreground flecks move.
+            bool moon=UI.Theme==8;
+            var shape=Geometry.Parse(moon?
+                "M 0,-4 Q .4,-.4 3.2,0 Q .4,.4 0,4 Q -.4,.4 -3.2,0 Q -.4,-.4 0,-4 Z":
+                "M -3,-3 Q 4,-4 3,3 Q -3,4 -3,-3 Z");
+            shape.Freeze();
+            var fill=UI.Paint(UI.Parse(moon?"#F4E3FAFF":"#E4FFDAF3"));
+            for(int i=0;i<11;i++){
+                double x=376+(i*79)%203,y=15+(i*43)%119;
+                var shift=new TranslateTransform();
+                var flake=new System.Windows.Shapes.Path{Data=shape,Fill=fill,RenderTransform=shift};
+                Put(flake,x,y);
+                flake.BeginAnimation(OpacityProperty,Drift(.06,.94,1.25+(i%4)*.34,i*.7));
+                shift.BeginAnimation(TranslateTransform.XProperty,Drift(-5,moon?4:12,2.76+i*.14,i*.76));
+                shift.BeginAnimation(TranslateTransform.YProperty,Drift(-7,moon?4:12,2.18+i*.17,i*.4));
+            }
+        }
         void Begin(){
             if(Active)return;Active=true;sky.Opacity=UI.Look.Strength(Fx.Sky)/100.0;
             if(UI.Theme==2){Moonlight();return;}
+            if(UI.Illustrated(UI.Theme)){GardenLights();return;}
             var random=new Random(704);
             for(int i=0;i<14;i++){
                 double x=334+random.NextDouble()*495,y=8+random.NextDouble()*56;

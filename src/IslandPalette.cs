@@ -41,7 +41,9 @@ namespace Xingyu {
             new Palette("#C4F2EC","#F1FEF9","#B7E6F2","#103E51","#26566A","#006A70"),
             new Palette("#C8F5E4","#E5E9FF","#FFDEDE","#233C58","#435471","#994871"),
             new Palette("#F5E0C1","#FFF9EA","#F3D5BB","#4B3022","#694B36","#536639"),
-            new Palette("#FFF4B4","#FBFFE4","#C6F1D9","#1F4533","#355940","#87620C")
+            new Palette("#FFF4B4","#FBFFE4","#C6F1D9","#1F4533","#355940","#87620C"),
+            new Palette("#CFEAFF","#F6FBFF","#DFE3FF","#14355C","#36547B","#6245A1"),
+            new Palette("#E8D6FF","#FFF8FF","#FBDDF0","#442457","#614371","#984263")
         };
         internal static readonly SolidColorBrush Text=new SolidColorBrush(),Muted=new SolidColorBrush(),
             Accent=new SolidColorBrush(),Secondary=new SolidColorBrush(),Rail=new SolidColorBrush(),
@@ -189,6 +191,20 @@ namespace Xingyu {
                     d.PushTransform(new TranslateTransform(w,h));
                     Path(d,"M -55,0 Q -24,-2 -1,-21",null,P("#B693724C",1));
                     for(int i=0;i<4;i++)Leaf(d,-10-i*10,-15+i*4,i%2==0?-54:20,"#B8889866",11,2.8);
+                    d.Pop();break;
+                case 8:
+                case 9:
+                    string trim=theme==8?"#AD4788D2":"#ACB06F9D";
+                    var filament=P(trim,.8);
+                    d.PushTransform(new TranslateTransform(w,0));
+                    Path(d,"M -101,0 C -67,13 -25,-1 0,19",null,filament);
+                    Glint(d,-76,5,3,trim);
+                    IllustratedArt.Emblem(d,theme,-28,7,small?5:8,15);
+                    d.Pop();
+                    d.PushTransform(new TranslateTransform(0,h));
+                    Path(d,"M 0,-19 Q 28,0 93,-4",null,filament);
+                    Glint(d,63,-4,3.5,trim);
+                    IllustratedArt.Emblem(d,theme,16,-10,small?5:8,-25);
                     d.Pop();break;
                 case 7:
                     d.PushOpacity(.75);

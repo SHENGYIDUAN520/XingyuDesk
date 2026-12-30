@@ -8,8 +8,11 @@ using System.Windows.Shapes;
 
 namespace Xingyu {
     static partial class UI {
-        public static readonly string[] Themes={"绯月华章","樱雾绮梦","鎏金山月","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打"};
-        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","墨岭金辉","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷"};
+        public static readonly string[] Themes={"绯月华章","樱雾绮梦","鎏金山月","晶透","海盐假日","马卡龙梦境","奶油日记","柠檬苏打","月蝶花庭","紫翼花语"};
+        public static readonly string[] ThemeCaptions={"月白绯缎","樱雪白瓷","墨岭金辉","亮色晶透","海风珊瑚","柔彩糖果","暖调纸艺","柠黄薄荷","冰蓝花廊","紫晶花影"};
+        // Appearance order is independent of the stable IDs saved in preferences.
+        internal static readonly int[] ThemeOrder={3,1,2,0,8,4,5,6,7,9};
+        internal static bool Illustrated(int theme){return theme==8||theme==9;}
         public static readonly string[] Levels={"完整","轻柔","关闭"};
         public static int Theme {get;private set;}
         static readonly Dictionary<string,LinearGradientBrush> gradients=new Dictionary<string,LinearGradientBrush>();
@@ -76,7 +79,7 @@ namespace Xingyu {
             string[] horizon={"#89F0FC","#FFC7CF","#A4FFD4","#E5FAFF"};
             string[] dark={"#365795","#674085","#276569","#85A9E4"};
             int t=Scheme;
-            if(t!=3){d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),11,11));ThemeArt.Hero(d,t,ActualWidth,ActualHeight);d.Pop();return;}
+            if(t!=3){d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),11,11));ThemeArt.Hero(d,t,ActualWidth,ActualHeight,VisualTreeHelper.GetDpi(this).DpiScaleX,true);d.Pop();return;}
             d.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,ActualHeight),11,11));
             d.PushTransform(new ScaleTransform(ActualWidth/270,ActualHeight/82));
             d.DrawRectangle(new LinearGradientBrush(color(sky[t]),color(horizon[t]),83),null,new Rect(0,0,270,82));
@@ -116,9 +119,9 @@ namespace Xingyu {
             startTheme.ToolTip="Windows 每次新登录自动切换主题；同一次登录中重启软件不会重复切换";
             var appearanceTools=UI.Row(UI.T("登录时随机切换主题",12.5,UI.Soft),UI.Margin(startTheme,9,0,0));
             Section("选择主题",appearanceTools,0,8);
-            var themes=new UniformGrid{Columns=4,Margin=new Thickness(-5,0,-5,6)};
+            var themes=new UniformGrid{Columns=5,Margin=new Thickness(-5,0,-5,6)};
             for(int i=0;i<UI.Themes.Length;i++){
-                int choice=new[]{3,1,2,0,4,5,6,7}[i];bool selected=P.Theme==choice;
+                int choice=UI.ThemeOrder[i];bool selected=P.Theme==choice;
                 var art=new Swatch{Scheme=choice,Height=76,IsHitTestVisible=false};
                 var marker=UI.Size(UI.Box(selected?UI.G(UI.Check,11,"#11213C"):null,selected?"#F3FFFFFF":"#221D254A",10,0,"#B2E2F5FF"),19,19);
                 var name=UI.T(UI.Themes[choice],15,UI.White,true);
@@ -180,7 +183,7 @@ namespace Xingyu {
                 option.Name="GlobalMotion"+i;option.Margin=new Thickness(8,0,0,0);buttons.Children.Add(option);
             }
             string note=!SystemParameters.ClientAreaAnimation?"Windows 已关闭动画，当前使用静态界面":
-                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，晶透星光与湖面金辉在前台流动":
+                P.Quality==0?"全局动效已关闭，选择完整或轻柔可重新开启":P.MotionLevel==0?"启动栏随指针起伏，星光、月影与花瓣随主题在前台流动":
                 P.MotionLevel==1?"保留短暂淡入淡出，停止位移、放大和场景循环":"立即切换页面，保留按钮高亮与键盘焦点";
             Button profile=null;
             profile=UI.LabelBtn(UI.Down,Motion.Profiles[Motion.NormalizeProfile(P.GlobalMotionStyle)],delegate{

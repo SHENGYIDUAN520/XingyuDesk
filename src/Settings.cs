@@ -278,7 +278,7 @@ namespace Xingyu {
                 UI.Row(UI.Margin(automatic,0,0,16),slider,value),note);
         }
         void IslandSettings(){
-            var shade=UI.Parse(P.Theme==2?"#160D121D":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
+            var shade=UI.Parse(UI.Illustrated(P.Theme)?"#16FFFFFF":P.Theme==2?"#160D121D":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
             var veil=new Border{CornerRadius=new CornerRadius(16),Background=UI.Paint(shade)};
             var stage=UI.Layers(new Horizon{IslandPreview=true},veil);
             stage.Height=202;stage.ClipToBounds=true;

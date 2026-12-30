@@ -127,7 +127,7 @@ namespace Xingyu {
             page("设置","settings");
             page("特效中心","effects");
             foreach(var name in new[]{"启动栏","安装清单","分类管理","扫描目录","已隐藏"})page(name,"layout-"+name);
-            foreach(int index in new[]{1,2,0,4,5,6,7}){
+            foreach(int index in UI.MaterialThemes){
                 h.P.Theme=index;UI.ApplyLook(h.P);
                 page("首页","look-"+index);
                 Check(UI.Theme==index&&UI.B(UI.Blue).Color==UI.Tint(UI.Blue,index),"live theme "+index);

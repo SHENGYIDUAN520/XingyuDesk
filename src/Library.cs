@@ -589,6 +589,10 @@ namespace Xingyu {
             var action=UI.LabelBtn(UI.AddFolder,"添加游戏目录",()=>hub.ChooseFolder(true));
             action.Background=UI.B("#D82C3362");action.BorderBrush=UI.B("#807C8CC5");
             action.Margin=new Thickness(0,0,17,13);action.HorizontalAlignment=HorizontalAlignment.Right;action.VerticalAlignment=VerticalAlignment.Bottom;
+            if(UI.Illustrated(P.Theme)){
+                action.Margin=new Thickness(224,0,0,0);action.HorizontalAlignment=HorizontalAlignment.Left;
+                action.VerticalAlignment=VerticalAlignment.Center;
+            }
             surface.Children.Add(action);content.Children.Add(surface);
             var filters=new WrapPanel{Margin=new Thickness(0,16,0,6)};
             foreach(string item in new[]{"全部"}.Concat(platforms)){

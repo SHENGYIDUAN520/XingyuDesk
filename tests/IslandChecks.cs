@@ -63,7 +63,7 @@ namespace Xingyu {
                         w.Face.InputHitTest(target)==bar&&IslandHit(w,(int)target.X,(int)target.Y),
                         "active seek remains aligned and captured at scale choice "+choice);
                 }
-                foreach(int t in new[]{2,1,3,0,4,5,6,7}){
+                foreach(int t in UI.ThemeOrder){
                     owner.P.Theme=t;UI.ApplyLook(owner.P);w.Configure(false);Pump(75);
                     Check(Native(w.Face)==hwnd&&w.Face.Expanded&&w.Face.Playing&&bar.Dragging&&bar.Preview==84&&
                         w.Face.Track.Item==player.Item,"same window keeps active session and drag on theme "+t);

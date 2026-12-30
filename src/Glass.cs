@@ -18,12 +18,12 @@ namespace Xingyu {
         public static bool HasGlass {get{return Theme==3||DarkGlassEnabled;}}
         public static bool IsLightPalette {get{return ThemeIsLight(Theme);}}
         internal static bool ThemeIsLight(int theme){return theme==0||theme==1||theme==3||theme>=4;}
-        internal static Color ThemeTitle(int theme){return Parse(theme==0?"#572B35":theme==1?"#633B48":theme==4?"#234C5E":theme==5?"#274D65":theme==6?"#5A3728":theme==7?"#345346":"#FFFFFF");}
+        internal static Color ThemeTitle(int theme){return Parse(theme==0?"#572B35":theme==1?"#633B48":theme==4?"#234C5E":theme==5?"#274D65":theme==6?"#5A3728":theme==7?"#345346":theme==8?"#16345B":theme==9?"#442857":"#FFFFFF");}
         public static bool DarkGlassEnabled;
-        public static readonly string[] ThemeDefaultAccents={"#A72D43","#D05B7C","#E5BD61","#2562D6","#E07553","#2879A4","#B17745","#378D70"};
-        internal static readonly int[] DefaultOpacity={88,87,94,82,88,84,86,80};
-        internal static readonly int[] DefaultBlur={24,28,18,24,30,38,22,36};
-        static readonly int[] MaterialThemes={0,1,2,4,5,6,7};
+        public static readonly string[] ThemeDefaultAccents={"#A72D43","#D05B7C","#E5BD61","#2562D6","#E07553","#2879A4","#B17745","#378D70","#215EAB","#78439F"};
+        internal static readonly int[] DefaultOpacity={88,87,94,82,88,84,86,80,92,93};
+        internal static readonly int[] DefaultBlur={24,28,18,24,30,38,22,36,30,32};
+        internal static readonly int[] MaterialThemes={0,1,2,4,5,6,7,8,9};
         static int MaterialIndex(int theme){return theme>=0&&theme<Themes.Length&&theme!=3?theme:0;}
         static ThemeMaterial DefaultMaterial(int theme){
             return new ThemeMaterial{Glass=true,Accent=ThemeDefaultAccents[theme],Opacity=DefaultOpacity[theme],Blur=DefaultBlur[theme]};
@@ -128,7 +128,9 @@ namespace Xingyu {
             new[]{"#C4E9EC","#E3F7F5","#80C6D4","#62BED2","#F1BA9A"},
             new[]{"#D7EEFC","#E2F8EB","#FCDFB8","#F9ADAB","#8CD5EA"},
             new[]{"#F6E9D6","#FFF7E7","#E4C4A1","#EEC382","#DFAF9A"},
-            new[]{"#F5F8D9","#FFFBE5","#C7EEDC","#F6E59B","#A9E2D1"}
+            new[]{"#F5F8D9","#FFFBE5","#C7EEDC","#F6E59B","#A9E2D1"},
+            new[]{"#E5F3FF","#F8FCFF","#A7C7EC","#58AEF4","#9FAFFF"},
+            new[]{"#F1E7FF","#FFF9FF","#D6B8E4","#D693DC","#F4A4CB"}
         };
         internal static Color NightBase(int theme,int index){return Parse(NightPalettes[Math.Max(0,Math.Min(Themes.Length-1,theme))][index]);}
         static Color ObsidianTint(string key,Color c){
@@ -236,6 +238,18 @@ namespace Xingyu {
                     case "#1A2B47":case "#192942":case "#192A45":case "#1D304F":case "#1B2C4C":return Parse("#E8E9F7FC");
                     case "#243553":case "#263858":case "#263755":case "#273C5E":case "#1B2C47":return Parse("#E6CFEFE6");
                     case "#536986":case "#648AB0E2":case "#453C517B":case "#304260":case "#31415F":return Parse("#AC9DCFD9");
+                }
+            }
+            if(Illustrated(theme)){
+                bool moon=theme==8;
+                switch(key){
+                    case "#0D152A":case "#131F39":return Parse(moon?"#DBD2E9FF":"#DCE9D7FD");
+                    case "#111F37":case "#0C1A32":case "#132645":return Parse(moon?"#F5FCFEFF":"#F5FFFCFF");
+                    case "#192A44":case "#17263F":case "#1F3456":case "#1A2944":case "#16233C":return Parse("#DEFFFFFF");
+                    case "#243553":case "#263858":case "#263755":case "#273C5E":case "#1B2C47":return Parse(moon?"#E1D0E8FF":"#E1EDD7FA");
+                    case "#1B2C4C":case "#1A2B47":case "#192942":case "#192A45":case "#1D304F":return Parse(moon?"#E5F5FAFF":"#E5FFF6FF");
+                    case Soft:case Mute:case "#A6BADA":case "#99B1D7":case "#829BD1":return Parse(moon?"#405B7A":"#694F78");
+                    case Mint:return Parse(moon?"#076F87":"#985574");
                 }
             }
             var t=ThemeTitle(theme);var b=NightBase(theme,0);var light=NightBase(theme,1);var mid=NightBase(theme,2);
@@ -571,6 +585,7 @@ namespace Xingyu {
             Children.Clear();Visibility=UI.HasGlass?Visibility.Visible:Visibility.Collapsed;
             if(!UI.HasGlass)return;
             if(UI.Theme==2){PaintObsidian();return;}
+            if(UI.Illustrated(UI.Theme)){Children.Add(new IllustratedPlate(UI.Theme,dock,radius));Cut();return;}
             if(!UI.IsGlass){if(UI.Theme==0)PaintSilk();else if(UI.Theme==1)PaintPetal();else if(UI.Theme==4)PaintCoast();else if(UI.Theme==5)PaintMacaron();else PaintNight();return;}
             int a=(int)Math.Round(2.55*UI.OpacitySetting);
             var tint=UI.Mix(UI.Parse("#EEFAFF"),UI.Accent,.037);
