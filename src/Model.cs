@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.2.10.0")]
-[assembly: AssemblyFileVersion("1.2.10.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -83,6 +83,8 @@ namespace Xingyu {
         public bool PinsSet=false, Dock=true, AutoSync=true, HideOnLaunch=true, CleanDesktop=false, HotKey=true, StartedClean=false;
         public bool DockLabels=true, AudioBars=false, AudioCycle=true;
         public bool IslandEnabled=false, IslandMedia=true;
+        public bool IslandCpu=true, IslandRam=true, IslandGpu=true, IslandTemperature=true;
+        public bool IslandNetwork=true, IslandBattery=true;
         public int IslandSide=0, IslandExpandMode=0, IslandScale=0;
         public bool AutoUpdateCheck=true, UpdateCheckFailed=false;
         public long UpdateAttemptUtc,UpdateCheckedUtc;
@@ -121,7 +123,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.2.10";
+        public const string Brand="星屿桌面", Version="1.3.0";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

@@ -4,7 +4,6 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
-using Windows.Foundation;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Manager=Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager;
@@ -37,6 +36,11 @@ namespace Xingyu {
     sealed class IslandTrack {
         public bool Playing,CanPrevious,CanNext,CanPause,CanPlay;
         public string Title="",Artist="";
+        public IslandSource[] Sources=Empty;
+        public static readonly IslandSource[] Empty=new IslandSource[0];
+        public IslandSource Source;
+        public bool Manual;
+        public string Player{get{return Source==null?"":Source.Name;}}
         public BitmapSource Cover;
         public double Position,Duration,Rate=1;
         public DateTimeOffset Updated;
@@ -81,39 +85,32 @@ namespace Xingyu {
 
     // The system WinMetadata files are split by namespace. Using IAsyncOperation directly
     // keeps the existing desktop compiler and avoids a Windows SDK / NuGet dependency.
-    sealed class IslandMedia:IIslandMedia {
+    sealed class IslandMedia:IIslandMedia,IIslandSources {
         Manager manager;
+        readonly Dictionary<Session,object> sessions=new Dictionary<Session,object>();
+        object requested;
+        int dirty=1;
+        public bool ChangedSinceRead{get{return Volatile.Read(ref dirty)!=0;}}
+        public void Choose(object key){
+            Interlocked.Exchange(ref requested,key);Interlocked.Exchange(ref dirty,1);
+        }
+        void SessionsChanged(Manager sender,SessionsChangedEventArgs args){Interlocked.Exchange(ref dirty,1);}
+        void CurrentChanged(Manager sender,CurrentSessionChangedEventArgs args){Interlocked.Exchange(ref dirty,1);}
+        void PlaybackChanged(Session sender,PlaybackInfoChangedEventArgs args){Interlocked.Exchange(ref dirty,1);}
         Session cached;
         IslandTrack details;
         DateTime expires;
         int revision,loaded;
         const uint CoverLimit=2*1024*1024;
-        static async Task<T> Result<T>(IAsyncOperation<T> operation){
-            var promise=new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-            operation.Completed=delegate(IAsyncOperation<T> info,AsyncStatus state){
-                try{promise.TrySetResult(info.GetResults());}
-                catch(Exception e){promise.TrySetException(e);}
-                finally{try{info.Close();}catch{}}
-            };
-            using(var timer=new CancellationTokenSource()){
-                if(await Task.WhenAny(promise.Task,Task.Delay(2500,timer.Token)).ConfigureAwait(false)!=promise.Task){
-                    promise.TrySetCanceled();
-                    try{operation.Cancel();}catch{}
-                    throw new TimeoutException();
-                }
-                timer.Cancel();
-                return await promise.Task.ConfigureAwait(false);
-            }
-        }
         static async Task<BitmapSource> Thumbnail(IRandomAccessStreamReference thumbnail){
             if(thumbnail==null)return null;
             try{
                 byte[] bytes;
-                using(var stream=await Result(thumbnail.OpenReadAsync()).ConfigureAwait(false)){
+                using(var stream=await WindowsRead.Result(thumbnail.OpenReadAsync()).ConfigureAwait(false)){
                     ulong size=stream.Size;
                     if(size==0||size>CoverLimit)return null;
                     using(var reader=new DataReader(stream.GetInputStreamAt(0))){
-                        if(await Result(reader.LoadAsync((uint)size)).ConfigureAwait(false)!=size)return null;
+                        if(await WindowsRead.Result(reader.LoadAsync((uint)size)).ConfigureAwait(false)!=size)return null;
                         bytes=new byte[size];
                         reader.ReadBytes(bytes);
                     }
@@ -131,22 +128,30 @@ namespace Xingyu {
         internal static int Rank(bool current,bool playing,bool resumable,bool music=false){
             return playing?(current?4:3)+(music?2:0):resumable?(current?2:1):0;
         }
-        static async Task<bool> Control(Session target,IslandCommand command){
+        bool IsLive(Session target){
+            // Never dispatch through global media keys or a default audio endpoint.
+            var m=manager;
+            if(m==null||IslandSource.IsWallpaper(target.SourceAppUserModelId))return false;
+            foreach(var s in m.GetSessions())if(s==target)return true;
+            return false;
+        }
+        async Task<bool> Control(Session target,IslandCommand command){
             try{
+                if(!IsLive(target))return false;
                 var info=target.GetPlaybackInfo();
                 bool active=info.PlaybackStatus==Status.Playing;
                 var controls=info.Controls;
                 switch(command){
-                    case IslandCommand.Previous:return active&&controls.IsPreviousEnabled&&await Result(target.TrySkipPreviousAsync());
-                    case IslandCommand.Next:return active&&controls.IsNextEnabled&&await Result(target.TrySkipNextAsync());
+                    case IslandCommand.Previous:return active&&controls.IsPreviousEnabled&&await WindowsRead.Result(target.TrySkipPreviousAsync());
+                    case IslandCommand.Next:return active&&controls.IsNextEnabled&&await WindowsRead.Result(target.TrySkipNextAsync());
                     case IslandCommand.Pause:
                         if(!active)return false;
-                        if(controls.IsPauseEnabled)return await Result(target.TryPauseAsync());
-                        return controls.IsPlayPauseToggleEnabled&&await Result(target.TryTogglePlayPauseAsync());
+                        if(controls.IsPauseEnabled)return await WindowsRead.Result(target.TryPauseAsync());
+                        return controls.IsPlayPauseToggleEnabled&&await WindowsRead.Result(target.TryTogglePlayPauseAsync());
                     case IslandCommand.Play:
                         if(info.PlaybackStatus!=Status.Paused)return false;
-                        if(controls.IsPlayEnabled)return await Result(target.TryPlayAsync());
-                        return controls.IsPlayPauseToggleEnabled&&await Result(target.TryTogglePlayPauseAsync());
+                        if(controls.IsPlayEnabled)return await WindowsRead.Result(target.TryPlayAsync());
+                        return controls.IsPlayPauseToggleEnabled&&await WindowsRead.Result(target.TryTogglePlayPauseAsync());
                 }
             }catch{}
             return false;
@@ -157,16 +162,18 @@ namespace Xingyu {
         }
         async Task<bool> SeekTo(Session target,int version,IslandRange original,long ticks){
             try{
-                if(version!=Volatile.Read(ref revision))return false;
+                if(version!=Volatile.Read(ref revision)||!IsLive(target))return false;
                 var info=target.GetPlaybackInfo();
                 if(info.PlaybackStatus!=Status.Playing||!info.Controls.IsPlaybackPositionEnabled)return false;
                 var fresh=Bounds(target.GetTimelineProperties());
                 if(!fresh.Valid||original.Start!=fresh.Start||original.End!=fresh.End||
                     ticks<fresh.First||ticks>fresh.Last||version!=Volatile.Read(ref revision))return false;
-                return await Result(target.TryChangePlaybackPositionAsync(ticks)).ConfigureAwait(false);
+                return await WindowsRead.Result(target.TryChangePlaybackPositionAsync(ticks)).ConfigureAwait(false);
             }catch{return false;}
         }
-        void Changed(Session sender,MediaPropertiesChangedEventArgs args){Interlocked.Increment(ref revision);}
+        void Changed(Session sender,MediaPropertiesChangedEventArgs args){
+            Interlocked.Increment(ref revision);Interlocked.Exchange(ref dirty,1);
+        }
         void Watch(Session session){
             if(cached==session)return;
             Interlocked.Increment(ref revision);
@@ -175,35 +182,70 @@ namespace Xingyu {
             if(cached!=null)try{cached.MediaPropertiesChanged+=Changed;}catch{}
         }
         // Called on one background worker at a time, including the final detach.
-        public void Clear(){Watch(null);manager=null;}
+        public void Clear(){
+            Watch(null);
+            foreach(var s in sessions.Keys)try{s.PlaybackInfoChanged-=PlaybackChanged;}catch{}
+            sessions.Clear();
+            if(manager!=null){
+                try{manager.SessionsChanged-=SessionsChanged;}catch{}
+                try{manager.CurrentSessionChanged-=CurrentChanged;}catch{}
+            }
+            manager=null;Choose(null);
+        }
         public async Task<IslandTrack> Read(){
             try{
-                if(manager==null)manager=await Result(Manager.RequestAsync()).ConfigureAwait(false);
-                var current=manager.GetCurrentSession();
-                var sessions=new List<Session>();
-                if(current!=null)sessions.Add(current);
-                foreach(var other in manager.GetSessions())if(other!=current)sessions.Add(other);
-                int best=0;Session selected=null;
-                GlobalSystemMediaTransportControlsSessionPlaybackInfo info=null;
-                foreach(var session in sessions){
-                    try{
-                        var candidate=session.GetPlaybackInfo();
-                        var flags=candidate.Controls;
-                        int rank=Rank(session==current,candidate.PlaybackStatus==Status.Playing,
-                            candidate.PlaybackStatus==Status.Paused&&(flags.IsPlayEnabled||flags.IsPlayPauseToggleEnabled),
-                            candidate.PlaybackType==Windows.Media.MediaPlaybackType.Music);
-                        if(rank<=best)continue;
-                        best=rank;selected=session;info=candidate;
-                        if(rank==6)break;
-                    }catch{} // A closing player must not obscure another session.
+                Interlocked.Exchange(ref dirty,0);
+                if(manager==null){
+                    manager=await WindowsRead.Result(Manager.RequestAsync()).ConfigureAwait(false);
+                    try{manager.SessionsChanged+=SessionsChanged;}catch{}
+                    try{manager.CurrentSessionChanged+=CurrentChanged;}catch{}
                 }
-                bool playing=best>=3;
+                var current=manager.GetCurrentSession();
+                var live=new List<Session>();
+                var choices=new List<IslandSource>();
+                var states=new List<GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
+                foreach(var session in manager.GetSessions()){
+                    try{
+                        string id=session.SourceAppUserModelId;
+                        if(String.IsNullOrEmpty(id)||IslandSource.IsWallpaper(id)||live.Contains(session))continue;
+                        var candidate=session.GetPlaybackInfo();
+                        bool active=candidate.PlaybackStatus==Status.Playing;
+                        if(!active&&candidate.PlaybackStatus!=Status.Paused)continue;
+                        var flags=candidate.Controls;
+                        bool resume=!active&&(flags.IsPlayEnabled||flags.IsPlayPauseToggleEnabled);
+                        object key;
+                        if(!sessions.TryGetValue(session,out key)){
+                            sessions.Add(session,key=new object());
+                            try{session.PlaybackInfoChanged+=PlaybackChanged;}catch{}
+                        }
+                        string label=IslandSource.Display(id);
+                        bool music=candidate.PlaybackType==Windows.Media.MediaPlaybackType.Music||
+                            label=="QQ 音乐"||label=="酷狗音乐"||label=="网易云音乐"||label=="Spotify"||label=="Apple Music";
+                        choices.Add(new IslandSource(key,label,active,resume,session==current,music));
+                        live.Add(session);states.Add(candidate);
+                    }catch{} // A closing player must not obscure the other sessions.
+                }
+                foreach(var s in new List<Session>(sessions.Keys)){
+                    if(live.Contains(s))continue;
+                    try{s.PlaybackInfoChanged-=PlaybackChanged;}catch{}
+                    sessions.Remove(s);
+                }
+                object pin=Volatile.Read(ref requested);
+                int index=IslandSource.Pick(choices,pin);
+                bool manual=pin!=null&&index>=0&&ReferenceEquals(choices[index].Key,pin);
+                if(pin!=null&&!manual)Interlocked.CompareExchange(ref requested,null,pin);
+                if(index<0){
+                    Watch(null);
+                    return choices.Count==0?null:new IslandTrack{Sources=choices.ToArray()};
+                }
+                Session selected=live[index];
+                var info=states[index];var controls=info.Controls;
+                bool playing=choices[index].Playing;
                 Watch(playing?selected:null);
-                if(selected==null)return null;
-                var controls=info.Controls;
-                var track=new IslandTrack{Playing=playing,CanPlay=controls.IsPlayEnabled||controls.IsPlayPauseToggleEnabled,
+                var track=new IslandTrack{Playing=playing,CanPlay=choices[index].CanPlay,
                     CanPause=controls.IsPauseEnabled||controls.IsPlayPauseToggleEnabled,
                     CanPrevious=controls.IsPreviousEnabled,CanNext=controls.IsNextEnabled,
+                    Source=choices[index],Sources=choices.ToArray(),Manual=manual,
                     Send=command=>Control(selected,command)};
                 if(!playing)return track;
                 int version=Volatile.Read(ref revision);
@@ -221,7 +263,7 @@ namespace Xingyu {
                 if(details==null||version!=loaded||DateTime.UtcNow>=expires){
                     var next=new IslandTrack();
                     try{
-                        var meta=await Result(selected.TryGetMediaPropertiesAsync()).ConfigureAwait(false);
+                        var meta=await WindowsRead.Result(selected.TryGetMediaPropertiesAsync()).ConfigureAwait(false);
                         next.Title=IslandTrack.Clean(meta.Title);
                         next.Artist=IslandTrack.Clean(meta.Artist);
                         if(next.Artist=="")next.Artist=IslandTrack.Clean(meta.AlbumArtist);

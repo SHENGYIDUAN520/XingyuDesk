@@ -238,6 +238,9 @@ namespace Xingyu {
                 row));
         }
         Action refreshIslandScale;
+        static void ScaleIslandExamples(Panel examples,int percent){
+            foreach(Viewbox box in examples.Children)box.Width=400d*percent/IslandSize.Max;
+        }
         Grid IslandScaleSetting(Panel examples){
             var note=UI.T("",12,UI.Soft);note.Name="IslandDimensions";
             var slider=new Slider{Name="IslandScaleSlider",Minimum=IslandSize.Min,Maximum=IslandSize.Max,
@@ -270,12 +273,32 @@ namespace Xingyu {
                 automatic.Background=UI.Paint(UI.Alpha(UI.Parse(UI.AccentHex),auto?(UI.IsLightPalette?24:56):0));
                 note.Text=(auto?"跟随屏幕":"手动大小")+"   ·   展开 "+bounds.Width+" × "+bounds.Height+" 像素";
                 // Both examples share one reference scale so their relative sizes match the desktop.
-                foreach(Viewbox box in examples.Children)box.Width=400d*percent/IslandSize.Max;
+                ScaleIslandExamples(examples,percent);
             };
             slider.ValueChanged+=delegate{apply((int)Math.Round(slider.Value));};
             refreshIslandScale();
             return SettingRow("\uE740","灵动岛大小","拖动可调整整个灵动岛。100% 保留原始大小，自动模式会计入系统缩放。",
                 UI.Row(UI.Margin(automatic,0,0,16),slider,value),note);
+        }
+        bool islandModulesPage;
+        Grid IslandOption(string id,string symbol,string title,string tip,bool enabled,Action apply){
+            var toggle=Switch(enabled,title,delegate{apply();hub.Changed(null);});
+            toggle.Name="IslandModule"+id;
+            var row=SettingRow(symbol,title,tip,toggle);row.Height=68;
+            return row;
+        }
+        void IslandOptions(){
+            var cpu=IslandOption("Cpu","\uE950","CPU 占用","在时钟和概览中显示处理器负载",P.IslandCpu,()=>P.IslandCpu=!P.IslandCpu);
+            var memory=IslandOption("Ram","\uE964","内存占用","显示当前物理内存使用率",P.IslandRam,()=>P.IslandRam=!P.IslandRam);
+            var load=IslandOption("Gpu","\uE7F4","GPU 占用","显示显卡最繁忙引擎的使用率",P.IslandGpu,()=>P.IslandGpu=!P.IslandGpu);
+            var heat=IslandOption("Temperature","\uE9CA","显卡温度","依赖显卡驱动，无传感器时显示短横线",P.IslandTemperature,()=>P.IslandTemperature=!P.IslandTemperature);
+            var net=IslandOption("Network","\uE839","网络上下行","显示每秒下载与上传量，优先合计物理网卡",P.IslandNetwork,()=>P.IslandNetwork=!P.IslandNetwork);
+            var battery=IslandOption("Battery","\uE702","外设电量","外设页每 45 秒读取已连接的蓝牙设备",P.IslandBattery,()=>P.IslandBattery=!P.IslandBattery);
+            var pair=UI.Columns(-1,12,-1);
+            UI.Place(pair,GroupPanel(cpu,load,net));
+            UI.Place(pair,GroupPanel(memory,heat,battery),2);
+            content.Children.Add(pair);
+            content.Children.Add(UI.Margin(UI.T("收起后暂停显卡、网络和外设采样。全屏或锁屏时暂停全部采样。外设无电量数据时显示「未知」。",12,UI.Soft),2,13));
         }
         void IslandSettings(){
             var shade=UI.Parse(UI.Illustrated(P.Theme)?"#16FFFFFF":P.Theme==2?"#160D121D":P.Theme==1?"#4FA34B68":P.Theme==0?"#28C98D82":"#38173250");
@@ -286,11 +309,18 @@ namespace Xingyu {
             for(int i=0;i<2;i++){
                 var face=new IslandFace(null,null){IsHitTestVisible=false,Focusable=false,
                     RenderTransform=new TranslateTransform(),Name=i==0?"IslandExampleClock":"IslandExamplePlayer"};
-                if(i==1)face.UpdateTrack(new IslandTrack{Title="晚风经过海岸",Artist="星屿电台",Playing=true,
+                face.ConfigureParts(IslandModules.Parts(P));
+                var demoPlayer=new IslandSource(new object(),"星屿电台",true,false,true,true);
+                if(i==1)face.UpdateTrack(new IslandTrack{Source=demoPlayer,Sources=new[]{demoPlayer,new IslandSource(new object(),"音乐播放器",false,true)},Title="晚风经过海岸",Artist="星屿电台",Playing=true,
                     CanNext=true,CanPause=true,CanPrevious=true,Duration=240,Position=98,
                     Range=new IslandRange(0,240*TimeSpan.TicksPerSecond,0,240*TimeSpan.TicksPerSecond)});
                 KeyboardNavigation.SetTabNavigation(face,KeyboardNavigationMode.None);
                 face.Expand(true,false);face.UpdateStatus(new DateTimeOffset(2026,8,12,20,36,0,TimeSpan.FromHours(8)),14,47);
+                face.SetStats(new IslandStats{Gpu=26,Temperature=48,Download=2.4*1048576,Upload=63488});
+                if(islandModulesPage&&i==1&&P.IslandBattery){
+                    face.SetDevices(new[]{new IslandBattery("示例鼠标",82),new IslandBattery("示例键盘",-1),new IslandBattery("示例耳机",36)},false);
+                    face.ShowPage(IslandPage.Devices);
+                }
                 face.Unloaded+=delegate{face.Stop();};
                 examples.Children.Add(new Viewbox{Child=face,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,
                     VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false});
@@ -303,6 +333,7 @@ namespace Xingyu {
                 foreach(Viewbox box in examples.Children){
                     var face=(IslandFace)box.Child;
                     face.Expand(expanded);
+                    if(expanded&&islandModulesPage&&P.IslandBattery&&face.Name=="IslandExamplePlayer")face.ShowPage(IslandPage.Devices);
                     Motion.Move((TranslateTransform)face.RenderTransform,TranslateTransform.YProperty,
                         expanded?0:67,200,false,Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):0);
                 }
@@ -310,7 +341,18 @@ namespace Xingyu {
             preview.Name="IslandExampleToggle";preview.Width=92;preview.Height=28;
             var look=SmallLink("当前主题 · "+UI.Themes[P.Theme],()=>OpenSettings(1));
             look.Name="IslandThemeLink";
-            Section("灵动岛",UI.Row(preview,UI.Margin(UI.Size(UI.Rule(true,"#293C59"),1,15),7,0,7),look),8,6);
+            var modules=SmallLink(islandModulesPage?"返回基本设置":"显示模块",delegate{islandModulesPage=!islandModulesPage;Rebuild(false);},islandModulesPage?"\uE72B":UI.Arrow);
+            modules.Name="IslandModulePage";
+            Section(islandModulesPage?"显示模块":"灵动岛 2.0",
+                UI.Row(UI.Margin(UI.T("上方为示例数据",12,UI.Soft),0,0,8),preview,UI.Margin(UI.Size(UI.Rule(true,"#293C59"),1,15),7,0,7),
+                    look,UI.Margin(UI.Size(UI.Rule(true,"#293C59"),1,15),7,0,7),modules),8,6);
+            if(islandModulesPage){
+                refreshIslandScale=delegate{
+                    var screen=Displays.ScreenFor(P.Display,false);
+                    ScaleIslandExamples(examples,IslandSize.Percent(screen.Bounds,Displays.Scale(screen),P.IslandScale));
+                };
+                refreshIslandScale();IslandOptions();return;
+            }
             var toggle=Switch(P.IslandEnabled,"显示灵动岛",hub.ToggleIsland);
             toggle.Name="IslandSwitch";
             var side=UI.Row();var expand=UI.Row();
@@ -324,9 +366,9 @@ namespace Xingyu {
                 expand.Children.Add(choice);
             }
             var rows=new Grid[]{
-                SettingRow(UI.Clock,"显示灵动岛","显示时间、CPU 与内存。右键暂隐 10 秒，全屏自动隐藏",toggle),
+                SettingRow(UI.Clock,"显示灵动岛","展开查看系统和外设。右键暂隐 10 秒，全屏自动隐藏",toggle),
                 IslandScaleSetting(examples),
-                SettingRow("\uE8D6","智能切换媒体","点时间查看系统状态，拖动带圆点的进度条可跳转",
+                SettingRow("\uE8D6","智能切换媒体","点播放器名称可切换音源，点时钟查看概览，拖动进度条可跳转",
                     Switch(P.IslandMedia,"智能切换媒体",delegate{P.IslandMedia=!P.IslandMedia;hub.Changed(null); })),
                 SettingRow("\uE7C9","展开方式","延迟悬停需停留 0.65 秒。移出后自动收起",expand),
                 SettingRow(UI.Desktop,"顶部位置","跟随启动栏所选的显示器",side)};

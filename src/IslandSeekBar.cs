@@ -44,7 +44,11 @@ namespace Xingyu {
             if(known&&secondsAhead>0&&position<1&&IsVisible&&Motion.Full&&!Dragging&&!busy){
                 double end=Math.Min(1,(elapsed+secondsAhead)/track.Duration);
                 var move=new DoubleAnimation(position,end,TimeSpan.FromSeconds((end-position)*track.Duration/secondsAhead));
-                Timeline.SetDesiredFrameRate(move,Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):24);
+                // Moving a fraction of a pixel each second does not need a
+                // display-rate animation. Dragging still follows mouse events.
+                double pixels=ActualWidth*VisualTreeHelper.GetDpi(this).DpiScaleX*secondsAhead/track.Duration;
+                int rate=Motion.Quality==EffectField.HighRefresh?Motion.RateFor(this):24;
+                Timeline.SetDesiredFrameRate(move,Math.Min(rate,(int)Math.Max(4,Math.Min(60,Math.Ceiling(pixels*4)))));
                 BeginAnimation(ProgressProperty,move);
             }
         }

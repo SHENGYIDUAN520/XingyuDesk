@@ -175,7 +175,7 @@ namespace Xingyu {
             }
         }
         static void IslandChecks(){
-            IslandThemeChecks();IslandSeekChecks();IslandSizeChecks();
+            IslandThemeChecks();IslandSeekChecks();IslandSizeChecks();IslandV2Checks();
             Check(Displays.Inactive(1,0,0)==true&&Displays.Inactive(1,4,1)==true&&Displays.Inactive(1,0,1)==false&&
                 Displays.Inactive(2,0,0)==null&&Displays.Inactive(1,0,-1)==null,
                 "locked startup and disconnect block media until an interactive session is available");

@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName='Signed')]
 param(
     [Parameter(Mandatory,ParameterSetName='Unsigned')][switch]$Unsigned,
@@ -63,7 +63,7 @@ if ($Unsigned) {
     $signing='此版本已进行数字签名。可在程序属性的「数字签名」页查看签名信息。'
 }
 # Stage an explicit allowlist. Never archive the repository, preview profiles or user data.
-$guideAssets=@('home.png','games.png','settings.png','effects.png','dock.gif','scenes.gif','island.png','island-themes.png','island-size.png','island-settings.png','obsidian-home.png','garden-home.png','wings-home.png','launch.gif','launch.png','audio.png','appearance.png')
+$guideAssets=@('home.png','games.png','settings.png','effects.png','dock.gif','scenes.gif','island.png','island-themes.png','island-size.png','island-settings.png','island-v2-overview.png','island-v2-devices.png','island-v2-players.png','obsidian-home.png','garden-home.png','wings-home.png','launch.gif','launch.png','audio.png','appearance.png')
 foreach ($name in $guideAssets) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "docs\$name") -Destination $assets
 }

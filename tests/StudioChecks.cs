@@ -171,6 +171,16 @@ namespace Xingyu {
                         click("SettingTab"+tab);
                         Check(w.Fits&&root.ActualWidth>0&&h.P.Theme==theme,"single-screen settings page "+tab+" on theme "+theme);
                     }
+                    w.TabForTest(3);layout();click("IslandModulePage");
+                    var original=IslandModules.Parts(h.P);
+                    var options=new[]{"Cpu","Ram","Gpu","Temperature","Network","Battery"};
+                    foreach(var id in options)click("IslandModule"+id);
+                    Check(w.Fits&&IslandModules.Parts(h.P.Clone())==(original^(IslandParts.All^IslandParts.Media)),
+                        "six module switches change only their own settings, theme "+i);
+                    foreach(var id in options)click("IslandModule"+id);
+                    click("IslandModulePage");
+                    Check(w.Fits&&IslandModules.Parts(h.P)==original&&LogicalTreeHelper.FindLogicalNode(root,"IslandScaleSlider")!=null,
+                        "module settings restore and return to basic island settings, theme "+i);
                     w.Navigate("特效中心");layout();
                     for(int tab=0;tab<3;tab++){
                         click("LayerTab"+tab);
@@ -258,6 +268,10 @@ namespace Xingyu {
                         w.ShowGroup(2);w.RecipeForTest(5);draw("studio-interface");
                     }
                     for(int t=0;t<6;t++){w.TabForTest(t);draw("settings-"+theme+"-"+t);}
+                    w.TabForTest(3);
+                    ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandModulePage")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    draw("island-modules-"+theme);
+                    ((Button)LogicalTreeHelper.FindLogicalNode(root,"IslandModulePage")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if(theme==3)for(int t=0;t<3;t++){w.DockPageForTest(t);draw("dock-settings-"+t);}
                 }
                 w.EndTest();
