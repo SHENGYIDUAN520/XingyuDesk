@@ -213,13 +213,13 @@ namespace Xingyu {
                 if(pulse.Interval.TotalMilliseconds!=ms)pulse.Interval=TimeSpan.FromMilliseconds(ms);
                 if(sound&&Motion.Full&&Motion.Quality==EffectField.HighRefresh){
                     pulse.Stop();smooth.Start(Motion.RateFor(this),true);
-                }else if(sound||visual.Any(v=>v>0)||peak.Any(v=>v>0))ShowLevels(levels,false,ms*.001);
+                }else if(sound||visual.Any(v=>v>0)||peak.Any(v=>v>0))ShowLevels(levels,false,ms*.001,feed.MeterOnly);
             };
             smooth.Tick+=delegate(double dt){
                 if(feed==null||!Motion.Full||Motion.Quality!=EffectField.HighRefresh){
                     smooth.Stop();if(feed!=null)pulse.Start();return;
                 }
-                ShowLevels(feed.Levels,false,dt);
+                ShowLevels(feed.Levels,false,dt,feed.MeterOnly);
                 if(!visual.Any(v=>v>0)&&!peak.Any(v=>v>0)){smooth.Stop();pulse.Start();}
             };
         }
@@ -267,13 +267,23 @@ namespace Xingyu {
         }
         internal double PeakAt(int n){return peak[n];}
         internal double CurrentAt(int n){return visual[n];}
-        internal void ShowLevels(double[] levels,bool immediate=false,double elapsed=.033){
+        internal static double DisplayLevel(double raw,double sensitivity,bool meterOnly){
+            if(Double.IsNaN(raw)||raw<.025)return 0;
+            raw=Math.Min(1,raw);
+            // Meter history carries sqrt(peak), not FFT bins. Strong music on
+            // a boosted endpoint often peaks at .7-.99 continuously. Give it
+            // a monotonic soft ceiling, even at 200% gain, without inventing
+            // frequency detail or flattening all loud samples to the same 1.
+            if(meterOnly)return 1-Math.Exp(-1.5*Math.Pow(raw,4)*sensitivity);
+            return Math.Min(1,Math.Pow(raw,1.22)*sensitivity);
+        }
+        internal void ShowLevels(double[] levels,bool immediate=false,double elapsed=.033,bool meterOnly=false){
             bool changed=false;
             double steps=Math.Max(.001,Math.Min(.13,elapsed))/.033;
             double attack=1-Math.Pow(.28,steps),release=1-Math.Pow(.76,steps);
             for(int n=0;n<visual.Length;n++){
                 double raw=n<levels.Length?Math.Max(0,Math.Min(1,levels[n])):0;
-                double v=raw<.025?0:Math.Min(1,Math.Pow(raw,1.22)*sensitivity),old=visual[n],before=peak[n];
+                double v=DisplayLevel(raw,sensitivity,meterOnly),old=visual[n],before=peak[n];
                 visual[n]=immediate?v:old+(v-old)*(v>old?attack:release);
                 // A small first rise at 240 Hz must accumulate instead of being
                 // reset by the silence threshold on every frame.

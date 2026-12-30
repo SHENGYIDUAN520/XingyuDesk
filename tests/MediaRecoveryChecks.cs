@@ -65,6 +65,25 @@ namespace Xingyu {
             Check(peaks.Push(0)==null,"silent meter discards its history");
             peaks.Push(1);peaks.Reset();
             Check(peaks.Push(0)==null,"mute clears all past levels immediately");
+            // Regression: with the real endpoint's hot .70-.99 peaks and
+            // 138% sensitivity, old FFT gain mapped every meter bar to 1.
+            var loud=new PeakHistory();double[] meterLevels=null;
+            for(int i=0;i<24;i++)meterLevels=loud.Push(.70+.29*i/23d);
+            using(var meterStrip=new AudioStrip()){
+                meterStrip.Configure(0,138);meterStrip.ShowLevels(meterLevels,true,.033,true);
+                Check(meterStrip.CurrentAt(23)<.95&&meterStrip.CurrentAt(23)-meterStrip.CurrentAt(0)>.15&&
+                    Math.Abs(meterStrip.CurrentAt(23)-meterStrip.CurrentAt(24))<1e-12,
+                    "loud meter history at 138 percent has headroom and follows actual measured variation");
+                meterStrip.Configure(0,200);meterStrip.ShowLevels(meterLevels,true,.033,true);
+                Check(meterStrip.CurrentAt(23)<.96&&meterStrip.CurrentAt(23)>meterStrip.CurrentAt(0),
+                    "maximum meter gain cannot flatten strong input to a full-height plateau");
+                meterStrip.ShowLevels(new double[48],true,.033,true);
+                Check(meterStrip.CurrentAt(23)==0&&meterStrip.PeakAt(23)==0,"silent meter clears displayed levels");
+                meterStrip.Configure(0,138);meterStrip.ShowLevels(meterLevels,true);
+                Check(meterStrip.CurrentAt(23)==1,"normal FFT shaping remains unchanged");
+                Check(AudioStrip.DisplayLevel(Double.NaN,1.38,true)==0&&AudioStrip.DisplayLevel(Math.Sqrt(.2),1.38,true)>0,
+                    "meter soft ceiling rejects invalid input and retains quiet signal");
+            }
             Check(new[]{"Wallpaper Engine","wallpaper32.exe","WebWallpaper32.exe","Steam.App.431960","steam://rungameid/431960","Wallpaper_Service64.exe"}.All(IslandSource.IsWallpaper)&&
                 !new[]{"kugou.exe","QQMusic.exe","Spotify","chrome.exe"}.Any(IslandSource.IsWallpaper),
                 "wallpaper hosts are isolated while supported music players remain available");
