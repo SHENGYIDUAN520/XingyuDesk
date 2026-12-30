@@ -177,7 +177,7 @@ namespace Xingyu {
             }catch{return false;}
         }
         void UpdateAudio(){
-            if(audioStrip!=null)audioStrip.SetActive(IsVisible&&!hub.Ending&&hub.P.Dock&&AudioStrip.Allowed(hub.P,Displays.Fullscreen(),Displays.PowerSaving||Motion.Suspended,SystemParameters.ClientAreaAnimation));
+            if(audioStrip!=null)audioStrip.SetActive(IsVisible&&!hub.Ending&&hub.P.Dock&&AudioStrip.Allowed(hub.P,Displays.Fullscreen(),Displays.PowerSaving||Motion.Suspended,SystemParameters.ClientAreaAnimation),hub.P.AudioTrueSpectrum);
         }
         void RestorePlacement(bool desktop){
             if(IsIconic(hwnd)||!IsWindowVisible(hwnd))ShowWindow(hwnd,4); // SW_SHOWNOACTIVATE
@@ -195,7 +195,7 @@ namespace Xingyu {
         }
         public object Measurement(){
             return new {visible=IsVisible,shown=IsWindowVisible(hwnd),minimized=IsIconic(hwnd),desktopActive=Displays.DesktopActive(),hit=IsFrontAtCenter(),watching=foregroundHook!=IntPtr.Zero,
-                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.DockSlots.Count,topmost=Topmost,audioEnabled=hub.P.AudioBars,audioConnected=audioStrip!=null&&audioStrip.Connected,audioMeter=audioStrip!=null&&audioStrip.MeterOnly};
+                x=Left,y=Top,w=ActualWidth,h=ActualHeight,screenW=work.Width,screenH=work.Height,buttons=hub.DockSlots.Count,topmost=Topmost,audioEnabled=hub.P.AudioBars,audioTrueSpectrum=hub.P.AudioTrueSpectrum,audioConnected=audioStrip!=null&&audioStrip.Connected,audioMeter=audioStrip!=null&&audioStrip.MeterOnly};
         }
         ContextMenu DockMenu() {
             var menu=new ContextMenu();
@@ -203,6 +203,7 @@ namespace Xingyu {
             menu.Items.Add(UI.Item("游戏库",UI.Game,delegate{hub.Show("游戏库");}));
             menu.Items.Add(UI.Item("管理启动栏",UI.Pin,delegate{hub.Show("启动栏");}));
             menu.Items.Add(UI.Item(hub.P.AudioBars?"关闭音频律动条":"开启音频律动条","\uE189",delegate{hub.P.AudioBars=!hub.P.AudioBars;hub.Changed(null);UpdateAudio();}));
+            menu.Items.Add(UI.Item(hub.P.AudioTrueSpectrum?"切回壁纸兼容采样":"真实频谱优先（可能影响壁纸音频）","\uE189",delegate{hub.P.AudioTrueSpectrum=!hub.P.AudioTrueSpectrum;hub.Changed(null);UpdateAudio();}));
             menu.Items.Add(UI.Item("立即同步",UI.Refresh,delegate{hub.Sync.Run(true);}));
             UI.Split(menu);
             menu.Items.Add(UI.Item("桌面文件",UI.Folder,delegate{hub.OpenFolder(Files.Desktop);}));

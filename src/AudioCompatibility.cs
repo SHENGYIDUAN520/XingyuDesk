@@ -86,9 +86,12 @@ namespace Xingyu {
         interface Meter {
             [PreserveSig]int GetPeakValue(out float value);
         }
-        readonly bool forceMeter;
+        readonly bool forceMeter,preferSpectrum;
         volatile bool metering;
         internal bool MeterOnly{get{return connected&&metering;}}
+        // Explicitly requested real spectrum is per-machine opt-in. A forced
+        // meter (diagnostics) and the default wallpaper-safe policy stay safe.
+        internal static bool UseMeter(bool force,bool prefer,bool wallpaper){return force||!prefer&&wallpaper;}
         readonly object wake=new object();
         bool Wait(int milliseconds){
             lock(wake){if(!stop)Monitor.Wait(wake,milliseconds);return !stop;}
@@ -115,7 +118,7 @@ namespace Xingyu {
             int failures=0;
             using(var engine=new WallpaperAudio()){
                 while(!stop){
-                    bool meter=forceMeter||engine.Present();
+                    bool meter=UseMeter(forceMeter,preferSpectrum,!forceMeter&&!preferSpectrum&&engine.Present());
                     bool retry=false;
                     var started=Stopwatch.StartNew();
                     try{

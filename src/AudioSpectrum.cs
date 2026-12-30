@@ -102,9 +102,10 @@ namespace Xingyu {
         volatile double[] latest=Silent;
         readonly Thread worker;
         public bool Connected{get{return connected;}}
+        internal bool WorkerReleased{get{return !worker.IsAlive;}}
         public double[] Levels{get{return latest;}}
-        public AudioSpectrum(bool meterOnly=false){
-            forceMeter=meterOnly;
+        public AudioSpectrum(bool meterOnly=false,bool trueSpectrum=false){
+            forceMeter=meterOnly;preferSpectrum=trueSpectrum;
             worker=new Thread(Work){IsBackground=true,Name="Audio spectrum",Priority=ThreadPriority.BelowNormal};
             worker.SetApartmentState(ApartmentState.MTA);worker.Start();
         }
@@ -169,7 +170,7 @@ namespace Xingyu {
                     }else if(updated)latest=Muted(volume)?Silent:fft.Measure(rate);
                     if(watch.ElapsedMilliseconds>=nextDevice){
                         nextDevice=watch.ElapsedMilliseconds+1800;
-                        if(engine.Present()||EndpointChanged(devices,id))break;
+                        if((!preferSpectrum&&engine.Present())||EndpointChanged(devices,id))break;
                     }
                     Wait(updated?28:55);
                 }
@@ -198,7 +199,7 @@ namespace Xingyu {
         bool cycle;double phase;internal int PalettePhase{get{return (int)phase;}}
         readonly DispatcherTimer pulse=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(80)};
         readonly FramePacer smooth=new FramePacer();
-        AudioSpectrum feed; bool alive; int style=-1; double sensitivity=1;
+        AudioSpectrum feed,retiring; bool alive,trueSpectrum; int style=-1; double sensitivity=1;
         public bool Connected{get{return feed!=null&&feed.Connected;}}
         internal bool MeterOnly{get{return feed!=null&&feed.MeterOnly;}}
         internal static bool Allowed(Prefs p,bool fullscreen,bool saving,bool motion){return p.AudioBars&&p.Quality>0&&p.MotionLevel<2&&!fullscreen&&!saving&&motion;}
@@ -206,7 +207,7 @@ namespace Xingyu {
         public AudioStrip(){
             IsHitTestVisible=false;Focusable=false;Configure(0,100);
             pulse.Tick+=delegate{
-                if(feed==null||smooth.Running)return;
+                if(feed==null)StartFeedWhenReady();if(feed==null||smooth.Running)return;
                 var levels=feed.Levels;
                 bool sound=levels.Any(v=>v>=.025);
                 int ms=sound?33:80;
@@ -257,10 +258,18 @@ namespace Xingyu {
             InvalidateVisual();
         }
         void Clear(){Array.Clear(visual,0,visual.Length);Array.Clear(peak,0,peak.Length);Array.Clear(hold,0,hold.Length);InvalidateVisual();}
-        public void SetActive(bool enable){
-            if(alive==enable)return;alive=enable;
-            if(enable){feed=new AudioSpectrum();pulse.Start();}
-            else{pulse.Stop();smooth.Stop();if(feed!=null)feed.Dispose();feed=null;Clear();}
+        void StartFeedWhenReady(){
+            if(!alive||feed!=null)return;
+            // Let the previous meter/capture release its COM endpoint first,
+            // without blocking the UI or launching overlapping readers.
+            if(retiring!=null){if(!retiring.WorkerReleased)return;retiring=null;}
+            feed=new AudioSpectrum(false,trueSpectrum);
+        }
+        public void SetActive(bool enable,bool preferSpectrum=false){
+            if(alive==enable&&(!enable||trueSpectrum==preferSpectrum))return;
+            pulse.Stop();smooth.Stop();if(feed!=null){retiring=feed;feed.Dispose();feed=null;}
+            alive=enable;trueSpectrum=preferSpectrum;Clear();
+            if(enable){StartFeedWhenReady();pulse.Start();}
         }
         internal void FollowScreen(int hz){
             if(smooth.Running&&Motion.Full&&Motion.Quality==EffectField.HighRefresh)smooth.Start(hz,true);

@@ -81,7 +81,7 @@ namespace Xingyu {
             int v;return Strengths!=null&&Strengths.TryGetValue(key.ToString(),out v)?Math.Max(0,Math.Min(v,100)):70;
         }
         public bool PinsSet=false, Dock=true, AutoSync=true, HideOnLaunch=true, CleanDesktop=false, HotKey=true, StartedClean=false;
-        public bool DockLabels=true, AudioBars=false, AudioCycle=true;
+        public bool DockLabels=true, AudioBars=false, AudioCycle=true, AudioTrueSpectrum=false;
         public bool IslandEnabled=false, IslandMedia=true;
         public bool IslandCpu=true, IslandRam=true, IslandGpu=true, IslandTemperature=true;
         public bool IslandNetwork=true, IslandBattery=true;

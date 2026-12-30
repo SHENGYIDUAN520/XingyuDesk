@@ -142,10 +142,11 @@ namespace Xingyu {
             content.Children.Add(GroupPanel(
                 SettingRow("\uE189","显示音频律动条","播放时显示 48 段律动，静音自动隐藏",Switch(P.AudioBars,"显示音频律动条",delegate{P.AudioBars=!P.AudioBars;hub.Changed(null);})),
                 SettingRow("\uE790","循环变色","播放时在所选配色内流动，静音时停住",Switch(P.AudioCycle,"循环变色",delegate{P.AudioCycle=!P.AudioCycle;hub.Changed(null);})),
+                SettingRow("\uE189","真实频谱优先","壁纸运行时仍显示真实频谱；若声音断续，请关闭",Switch(P.AudioTrueSpectrum,"真实频谱优先",delegate{P.AudioTrueSpectrum=!P.AudioTrueSpectrum;hub.Changed(null);})),
                 SettingRow(UI.Apps,"律动条高度","自动留出空间，避免遮挡启动栏图标",RangeControl("律动条高度",P.AudioHeight,18,80,v=>{P.AudioHeight=v;sync();QueueLook();}," px")),
                 SettingRow(UI.Sort,"律动条宽度","相对于玻璃启动栏的宽度",RangeControl("律动条宽度",P.AudioWidth,35,100,v=>{P.AudioWidth=v;sync();QueueLook();})),
                 SettingRow(UI.Refresh,"律动灵敏度","放大或减弱频谱反应",RangeControl("律动灵敏度",P.AudioSensitivity,50,200,v=>{P.AudioSensitivity=v;sync();QueueLook();}))));
-            content.Children.Add(UI.Margin(UI.T("预览使用示例数据。Wallpaper Engine 运行时只读系统输出电平，平时显示频谱。仅本机处理，不录音、不使用麦克风。",12,UI.Soft),2,12));
+            content.Children.Add(UI.Margin(UI.T("预览使用示例数据。默认检测 Wallpaper Engine 时只读输出电平；开启真实频谱优先后读取本机回环频谱。若壁纸声音断续，关闭此选项。不录音、不使用麦克风。",12,UI.Soft),2,12));
         }
         UIElement LoginSetting(){
             LoginMode current=hub.Demo?LoginMode.Normal:Startup.Mode;

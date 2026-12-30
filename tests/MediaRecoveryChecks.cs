@@ -54,6 +54,14 @@ namespace Xingyu {
             Check(WallpaperAudio.IsHost("Wallpaper64.EXE")&&WallpaperAudio.IsHost("webwallpaper32.exe")&&
                 !WallpaperAudio.IsHost("wallpaper64-editor.exe")&&!WallpaperAudio.IsHost("QQMusic.exe"),
                 "meter fallback matches actual wallpaper hosts and excludes normal players");
+            Check(AudioSpectrum.UseMeter(false,false,true)&&!AudioSpectrum.UseMeter(false,false,false)&&
+                !AudioSpectrum.UseMeter(false,true,true)&&!AudioSpectrum.UseMeter(false,true,false)&&
+                AudioSpectrum.UseMeter(true,true,true),"wallpaper protection remains default; explicit spectrum priority overrides only automatic meter selection");
+            var spectrumPrefs=new Prefs{AudioTrueSpectrum=true};
+            Check(!new Prefs().AudioTrueSpectrum&&Json.Read<Prefs>(Json.Write(spectrumPrefs)).AudioTrueSpectrum,
+                "real spectrum priority is opt-in and persists locally");
+            Check(!PortableSettings.Encode(spectrumPrefs).Contains("AudioTrueSpectrum"),
+                "machine-specific audio compatibility preference is not exported to other computers");
             var peaks=new PeakHistory();
             Check(peaks.Push(Double.NaN)==null&&peaks.Push(0)==null&&peaks.Push(-1)==null&&peaks.Push(1.1)==null,
                 "silent and invalid meter values cannot create a signal");
