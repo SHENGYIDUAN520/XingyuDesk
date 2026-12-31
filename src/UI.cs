@@ -17,6 +17,7 @@ using System.Windows.Threading;
 
 namespace Xingyu {
     static partial class UI {
+        public const string Undo="\uE7A7",Redo="\uE7A6";
         public const string White="#F4F7FF",Ink="#DDE8FE",Soft="#A5B4D1",Mute="#899BBE",Pale="#C5D5F3",Blue="#91C6FF",Mint="#66E7CF",Purple="#B1A8FF",Surface="#1A2944",Line="#31415F",Panel="#16233C",Yellow="#FBD487";
         public const string Home="\uE80F",Apps="\uE8A9",Star="\uE734",StarFull="\uE735",Clock="\uE81C",Settings="\uE713",Folder="\uE8B7",Arrow="\uE76C",Refresh="\uE72C",Search="\uE721",Plus="\uE710",Close="\uE8BB",Check="\uE73E",Pin="\uE718",Unpin="\uE77A",Game="\uE7FC",Eye="\uE890",Hide="\uED1A",Menu="\uE712",Down="\uE70D",List="\uE8FD",Back="\uE72B",Delete="\uE74D",External="\uE8A7",Edit="\uE70F",Info="\uE946",Sort="\uE8CB",Right="\uE72A",Desktop="\uE7F4",GridIcon="\uECA5",Filter="\uE71C",Launch="\uE768",AddFolder="\uE8F4";
         public static readonly FontFamily Han=new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI");
@@ -201,6 +202,10 @@ namespace Xingyu {
         }
         internal static void ShowMenu(ContextMenu menu,FrameworkElement at,PlacementMode placement,double offset=0){
             CloseActiveMenu();
+            // A dense dock menu can be taller than the work area at high DPI.
+            var screen=Displays.ScreenOf(at);
+            menu.MaxHeight=Math.Min(menu.MaxHeight,Math.Max(1,Math.Min(screen.WorkingArea.Height-16,
+                screen.Bounds.Height*.72)/Displays.Scale(screen)));
             menu.StaysOpen=false;
             menu.PlacementTarget=at;menu.Placement=placement;menu.VerticalOffset=offset;
             activeMenu=menu;

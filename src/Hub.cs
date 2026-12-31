@@ -387,6 +387,7 @@ namespace Xingyu {
             }
         }
         public void Reload(){
+            if(DockGesture!=null)DockGesture.Cancel();
             if(Window!=null)Window.ClearIndex();
             SyncIsland();
             if(Dock!=null){Dock.RefreshShelf();if(!Demo){if(P.Dock)Dock.Display();else Dock.Hide();}}
@@ -465,7 +466,11 @@ namespace Xingyu {
             var m=new ContextMenu();
             m.Items.Add(UI.Item("打开",UI.Launch,delegate{Launch(e);}));
             bool pinned=e.Pinned(P),fav=P.Stars.Contains(e.Id);
-            m.Items.Add(UI.Item(pinned?"从启动栏移除":"固定到启动栏",pinned?UI.Unpin:UI.Pin,delegate{Pin(e);}));
+            bool full=!pinned&&DockSlots.Count>=DockLayout.Limit;
+            var pin=UI.Item(pinned?"从启动栏移除":full?"固定到启动栏（已满）":"固定到启动栏",pinned?UI.Unpin:UI.Pin,delegate{
+                if(pinned==e.Pinned(P)&&(pinned||Data.Entries.Any(a=>a.Id==e.Id&&a.Visible(P))))Pin(e);
+            });
+            pin.IsEnabled=!full&&(pinned||e.Visible(P));m.Items.Add(pin);
             if(e.Visible(P))AddDockActions(m,e,pinned);
             m.Items.Add(UI.Item(fav?"取消收藏":"加入收藏",fav?UI.StarFull:UI.Star,delegate{
                 if(fav)P.Stars.Remove(e.Id);else P.Stars.Add(e.Id);Changed(null);

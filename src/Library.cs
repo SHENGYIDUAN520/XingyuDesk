@@ -190,7 +190,7 @@ namespace Xingyu {
         public void MinimizeAnimated(){AnimateClose(true);}
         void AnimateClose(bool minimize){
             if(hub.Ending||ClosingNow||!IsVisible)return;
-            UI.CloseActiveMenu();
+            UI.CloseActiveMenu();DockPopup.CloseFor(this);
             if(!Motion.Enabled||WindowState==WindowState.Minimized){
                 if(minimize)WindowState=WindowState.Minimized;else Hide();
                 ResetWindow();return;
@@ -353,6 +353,15 @@ namespace Xingyu {
 
         void KeyPress(object sender,KeyEventArgs e) {
             if(ask)return;
+            if(hub.DockGesture!=null&&e.Key==Key.Escape){e.Handled=true;hub.DockGesture.Cancel();return;}
+            if(!Finding&&(page=="首页"||page=="启动栏"&&pinsTab==2)&&
+                (!(Keyboard.FocusedElement is TextBox)||query.IsKeyboardFocused&&query.Text==""&&!query.CanUndo&&!query.CanRedo)&&
+                Keyboard.Modifiers==ModifierKeys.Control&&(e.Key==Key.Z||e.Key==Key.Y)){
+                e.Handled=true;if(!e.IsRepeat)hub.RestoreDock(e.Key==Key.Y);return;
+            }
+            if(e.Key==Key.Escape&&!Finding&&page=="启动栏"&&pinsTab==2&&selectedDockFolder!=null){
+                e.Handled=true;EnterDockFolder(null);return;
+            }
             if(e.Key==Key.Escape){if(query.Text!=""){query.Clear();query.Focus();}else Collapse();e.Handled=true;return;}
             if(e.Key==Key.F5){if(!hub.Demo)hub.Sync.Run(true);e.Handled=true;return;}
             if(e.Key==Key.K&&Keyboard.Modifiers==ModifierKeys.Control){query.Focus();query.SelectAll();e.Handled=true;return;}
@@ -367,15 +376,25 @@ namespace Xingyu {
                 SelectResult(Math.Max(0,Math.Min(next,current.Count-1)));e.Handled=true;
             }
         }
-        public void Ask(string title,string subtitle,string initial,Action<string> save){
+        public void Ask(string title,string subtitle,string initial,Action<string> save,int maxLength=50,Func<string,string> validate=null){
             if(ask)return;
             ask=true;modal=UI.Layers();modal.Background=UI.B("#B6050C1D");
-            var box=new TextBox{Text=initial,MaxLength=50,FontSize=15,Foreground=UI.B(UI.White),Background=UI.B("#0C1A32"),BorderThickness=new Thickness(0),Padding=new Thickness(4,6,4,6),CaretBrush=UI.B(UI.Blue)};
+            var box=new TextBox{Name="PromptInput",Text=initial,MaxLength=maxLength,FontSize=15,Foreground=UI.B(UI.White),Background=UI.B("#0C1A32"),BorderThickness=new Thickness(0),Padding=new Thickness(4,6,4,6),CaretBrush=UI.B(UI.Blue)};
             Action cancel=delegate{stage.Children.Remove(modal);modal=null;ask=false;query.Focus();};
-            Action commit=delegate{string value=box.Text.Trim();cancel();save(value);};
-            var buttons=UI.End(UI.Row(UI.LabelBtn(null,"取消",cancel),UI.Margin(UI.LabelBtn(UI.Check,"保存",commit,true),9)));
+            var hint=UI.T(subtitle,13,UI.Soft);
+            Action commit=delegate{
+                string value=box.Text.Trim();
+                string error=validate==null?"":validate(value);
+                if(!String.IsNullOrEmpty(error)){
+                    hint.Text=error;hint.Foreground=UI.B(UI.IsLightPalette?UI.Blue:UI.Yellow);
+                    box.Focus();box.SelectAll();return;
+                }
+                cancel();save(value);
+            };
+            var submit=UI.LabelBtn(UI.Check,"保存",commit,true);submit.Name="PromptSave";
+            var buttons=UI.End(UI.Row(UI.LabelBtn(null,"取消",cancel),UI.Margin(submit,9)));
             var input=UI.Box(box,"#0C1A32",9,5,"#587ABA");
-            var dialog=UI.Col(UI.T(title,19,UI.White,true),UI.Margin(UI.T(subtitle,13,UI.Soft),0,8,0,17),input,UI.Margin(buttons,0,18));
+            var dialog=UI.Col(UI.T(title,19,UI.White,true),UI.Margin(hint,0,8,0,17),input,UI.Margin(buttons,0,18));
             var surface=UI.Box(dialog,"#1A2943",18,24,"#516588");surface.Width=420;surface.Effect=UI.Shadow();
             modal.Children.Add(UI.Center(surface));stage.Children.Add(modal);
             Motion.PageIn(surface);
@@ -431,9 +450,9 @@ namespace Xingyu {
                 UI.Margin(Counter(games.ToString(),"游戏","游戏库"),8));
             UI.Place(bannerGrid,count,2);banner.Children.Add(bannerGrid);content.Children.Add(banner);
             var pins=hub.DockSlots;
-            Section("启动栏",SmallLink("管理",()=>Navigate("启动栏")),18,6);
+            Section("启动栏",SmallLink("管理",()=>hub.ManagePins()),18,6);
             if(pins.Count==0){
-                var add=UI.LabelBtn(UI.Plus,"固定常用应用",()=>Navigate("启动栏"));content.Children.Add(UI.Margin(UI.Center(add),0,5,0,10));
+                var add=UI.LabelBtn(UI.Plus,"固定常用应用",()=>hub.PickDockApps(null,false));content.Children.Add(UI.Margin(UI.Center(add),0,5,0,10));
             }else{
                 var grid=new UniformGrid{Columns=8};
                 var drag=new DockDrag(hub);
@@ -477,7 +496,9 @@ namespace Xingyu {
             var text=UI.T(e.Title(P),12.5,UI.Ink);text.TextAlignment=TextAlignment.Center;
             var col=UI.Col(app,UI.Margin(text,2,9,2));
             var marker=DockDrag.Marker();Button b=null;
-            b=UI.Btn(UI.Layers(col,marker),()=>hub.OpenSlot(e,b,false),e.Description(P)+"  ·  拖动排序，右键管理");b.Height=87;
+            b=UI.Btn(UI.Layers(col,marker),()=>hub.OpenSlot(e,b,false),e.Description(P)+"  ·  拖动排序，中心停留"+(e.Grouped?"合并文件夹":"建组")+"，右键管理");b.Height=87;
+            b.VerticalContentAlignment=VerticalAlignment.Stretch;
+            col.VerticalAlignment=VerticalAlignment.Center;
             drag.Attach(e,b,b,marker);
             Motion.Card(b);UI.Animate(b,app,1.13);UI.Context(b,()=>hub.SlotMenu(e));
             return b;

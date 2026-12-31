@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$MeasureSmart, [switch]$MeasureVisual, [switch]$MeasurePreview, [switch]$MeasurePreviewStress, [switch]$Studio, [switch]$Island, [ValidateRange(0,7200)][int]$MeasureMedia=0)
+param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$MeasureSmart, [switch]$MeasureVisual, [switch]$MeasurePreview, [switch]$MeasurePreviewStress, [switch]$Studio, [switch]$Island, [switch]$Dock, [ValidateRange(0,7200)][int]$MeasureMedia=0)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot 'src')
 try {
@@ -14,15 +14,16 @@ $ref+=@("/r:$net\System.Runtime.dll","/r:$net\System.Runtime.InteropServices.Win
 $src+=@('PerformancePolicy.cs','WindowsRead.cs','IslandSources.cs','IslandHardware.cs','IslandPower.cs','IslandModules.cs','IslandPanel.cs')
 $src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs','IslandSeekBar.cs','IslandPalette.cs','Obsidian.cs','IllustratedArt.cs')
 $opt+=@('/resource:Art\MoonGarden.jpg,Xingyu.MoonGarden.jpg','/resource:Art\VioletWings.jpg,Xingyu.VioletWings.jpg')
-$src+=@('GpuCanvas.cs','SceneBatch.cs','SceneWorker.cs','SceneArt.cs')
+$src+=@('GpuCanvas.cs','SceneBatch.cs','SceneWorker.cs','SceneArt.cs','DockHistory.cs','DockPicker.cs')
 $opt+='/resource:Scenes.hlsl,Scenes.hlsl'
 New-Item -ItemType Directory -Path '..\build' -Force | Out-Null
 & $csc @opt /target:winexe /out:..\build\XingyuDesk.exe /main:Xingyu.Bootstrap @ref @src
 if ($LASTEXITCODE -ne 0){throw 'Compilation failed.'}
 Get-Item -LiteralPath '..\build\XingyuDesk.exe' | Select-Object Name,Length
-if ($Test -or $Preview -or $Studio -or $Island -or $MeasurePreview -or $MeasurePreviewStress) {
+if ($Test -or $Preview -or $Studio -or $Island -or $Dock -or $MeasurePreview -or $MeasurePreviewStress) {
     $suites = @('Preview','Regression','Showcase','StartupChecks','StoreChecks','PortableChecks','EffectChecks','WatcherChecks','ShelfChecks') | ForEach-Object { "..\tests\$_.cs" }
     $suites+='..\tests\DockFolderChecks.cs'
+    $suites+='..\tests\DockEditingChecks.cs'
     $suites+='..\tests\IslandChecks.cs'
     $suites+='..\tests\IslandV2Checks.cs'
     $suites+='..\tests\MediaRecoveryChecks.cs'
@@ -31,7 +32,7 @@ if ($Test -or $Preview -or $Studio -or $Island -or $MeasurePreview -or $MeasureP
     $suites+='..\tests\SceneRealProbe.cs'
     & $csc @opt /target:exe /out:..\build\Preview.exe /main:Xingyu.Preview @ref @src @suites
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
-    $mode = if ($MeasurePreview -or $MeasurePreviewStress) { 'scene-real-probe' } elseif ($Preview) { 'render' } elseif ($Studio -and !$Test) { 'studio-preview' } elseif ($Island -and !$Test) { 'island-themes' } else { 'test' }
+    $mode = if ($MeasurePreview -or $MeasurePreviewStress) { 'scene-real-probe' } elseif ($Preview) { 'render' } elseif ($Studio -and !$Test) { 'studio-preview' } elseif ($Island -and !$Test) { 'island-themes' } elseif ($Dock -and !$Test) { 'folder-checks' } else { 'test' }
     if ($MeasurePreviewStress) { & '..\build\Preview.exe' $mode stress } else { & '..\build\Preview.exe' $mode }
     if ($LASTEXITCODE -ne 0) { throw 'Checks failed.' }
     if ($Island -and $mode -ne 'island-themes') {

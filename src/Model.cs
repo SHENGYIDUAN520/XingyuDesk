@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("星屿桌面")]
 [assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.3.6.0")]
-[assembly: AssemblyFileVersion("1.3.6.0")]
+[assembly: AssemblyVersion("1.3.7.0")]
+[assembly: AssemblyFileVersion("1.3.7.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -124,7 +124,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.3.6";
+        public const string Brand="星屿桌面", Version="1.3.7";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");
@@ -177,6 +177,8 @@ namespace Xingyu {
                 foreach(char ch in name) {
                     if(ch<128){if(Char.IsLetterOrDigit(ch))sb.Append(ch);continue;}
                     if(ch=='重'){sb.Append('C');continue;}
+                    // 浏 is outside the phonetic ranges in the GB2312 table.
+                    if(ch=='浏'){sb.Append('L');continue;}
                     byte[] bytes=gb.GetBytes(ch.ToString()); if(bytes.Length!=2)continue;
                     int v=(bytes[0]-160)*100+bytes[1]-160;
                     for(int i=0;i<Keys.Length;i++)if(v>=Cut[i]&&v<Cut[i+1]){sb.Append(Keys[i]);break;}

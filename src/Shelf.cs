@@ -202,6 +202,8 @@ namespace Xingyu {
             menu.Items.Add(UI.Item("打开应用库",UI.Apps,delegate{hub.Show("首页");}));
             menu.Items.Add(UI.Item("游戏库",UI.Game,delegate{hub.Show("游戏库");}));
             menu.Items.Add(UI.Item("管理启动栏",UI.Pin,delegate{hub.Show("启动栏");}));
+            menu.Items.Add(UI.Item("分组与排序",UI.Sort,()=>hub.ManagePins()));
+            if(hub.CanRestoreDock(false)||hub.CanRestoreDock(true))menu.Items.Add(hub.DockHistoryMenu());
             menu.Items.Add(UI.Item(hub.P.AudioBars?"关闭音频律动条":"开启音频律动条","\uE189",delegate{hub.P.AudioBars=!hub.P.AudioBars;hub.Changed(null);UpdateAudio();}));
             menu.Items.Add(UI.Item(hub.P.AudioTrueSpectrum?"切回壁纸兼容采样":"真实频谱优先（可能影响壁纸音频）","\uE189",delegate{hub.P.AudioTrueSpectrum=!hub.P.AudioTrueSpectrum;hub.Changed(null);UpdateAudio();}));
             menu.Items.Add(UI.Item("立即同步",UI.Refresh,delegate{hub.Sync.Run(true);}));
@@ -363,10 +365,11 @@ namespace Xingyu {
                 var marker=DockDrag.Marker();
                 var layers=UI.Layers(halo,img,line,marker);layers.IsHitTestVisible=false;
                 Button b=null;
-                b=Fit(UI.Btn(layers,delegate{hub.OpenSlot(entry,b,true);},entry.Description(hub.P)+"  ·  拖动排序，右键管理"),unit,bar-4);
+                b=Fit(UI.Btn(layers,delegate{hub.OpenSlot(entry,b,true);},entry.Description(hub.P)+"  ·  拖动排序，中心停留"+(entry.Grouped?"合并文件夹":"建组")+"，右键管理"),unit,bar-4);
                 b.Name="ShelfPin"+(cells.Count-1);
                 drag.Attach(entry,b,b,marker);
                 b.VerticalContentAlignment=VerticalAlignment.Stretch;
+                b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 cell.Glyph=img;cell.Slot=b;
                 b.PreviewMouseLeftButtonUp+=delegate{
                     if(!DockMotionLayer.Allowed(hub.P,Motion.Full))return;

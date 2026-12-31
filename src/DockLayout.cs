@@ -8,6 +8,7 @@ namespace Xingyu {
     public sealed class DockFolder {
         public string Id="",Name="";
         public List<string> Members=new List<string>();
+        internal DockFolder Copy(){return new DockFolder{Id=Id,Name=Name,Members=new List<string>(Members)};}
     }
     sealed class DockSlot {
         public readonly DockFolder Folder;
@@ -16,7 +17,11 @@ namespace Xingyu {
         public bool Grouped{get{return Folder!=null;}}
         public string Key{get{return Grouped?"g:"+Folder.Id:"a:"+Items[0].Id;}}
         public string Title(Prefs p){return Grouped?Folder.Name:Items[0].Title(p);}
-        public string Description(Prefs p){return Title(p)+(Grouped?"  ·  "+Items.Length+" 个应用":"");}
+        public string Description(Prefs p){
+            if(!Grouped)return Title(p);
+            int missing=Folder.Members.Count-Items.Length;
+            return Title(p)+"  ·  "+Items.Length+" 个应用"+(missing>0?"，另有 "+missing+" 个隐藏或离线":"");
+        }
     }
 
     // Each operation works on separate lists. Validate and persist once, then
@@ -50,7 +55,7 @@ namespace Xingyu {
         }
         public DockLayout(Prefs p,IEnumerable<Entry> entries){
             Pins=new List<string>(p.Pins);
-            Folders=p.DockFolders.Select(f=>new DockFolder{Id=f.Id,Name=f.Name,Members=new List<string>(f.Members)}).ToList();
+            Folders=p.DockFolders.Select(f=>f.Copy()).ToList();
             if(Folders.Count!=0)Pins=Flatten();
             var wanted=new HashSet<string>(Pins);
             visible=new Dictionary<string,Entry>();
@@ -102,6 +107,59 @@ namespace Xingyu {
             if(f==null||f.Name==name||!AcceptName(name,id))return false;
             f.Name=name;return true;
         }
+        // The picker supplies IDs in selection order. Resolve them against the
+        // latest visible catalogue so a refresh cannot resurrect stale entries.
+        public bool AddSelection(IList<string> ids,IEnumerable<Entry> available,string target,string newName){
+            if(ids==null||ids.Count==0)return Reject("请先选择应用");
+            if(ids.Count!=ids.Distinct().Count())return Reject("选择中有重复的应用");
+            var folder=ById(target);
+            if(target!=null&&(folder==null||newName!=null))return Reject("目标文件夹已变化，请重新选择");
+            if(ids.Count+(folder==null?0:folder.Members.Count)>Limit)
+                return Reject("剩余位置不足，请减少所选应用");
+            var selected=new HashSet<string>(ids);
+            var apps=available.Where(a=>selected.Contains(a.Id)).ToDictionary(a=>a.Id);
+            if(apps.Count!=ids.Count)return Reject("部分应用已隐藏或离线，请重新选择");
+            if(newName!=null){
+                newName=Clean(newName);
+                if(!AcceptName(newName,null))return false;
+                // Keep the position of the first selected standalone pin, even
+                // when the first selection came from the unpinned catalogue.
+                string anchor=ids.FirstOrDefault(id=>Pins.Contains(id)&&Owner(id)==null);
+                int index=anchor==null?Pins.Count:Pins.IndexOf(anchor);
+                int before=Pins.Take(index).Count(id=>!selected.Contains(id));
+                foreach(string id in ids){Detach(Owner(id),id);visible[id]=apps[id];}
+                Pins.RemoveAll(selected.Contains);Pins.InsertRange(before,ids);
+                Folders.Add(new DockFolder{Id=Guid.NewGuid().ToString("N"),Name=newName,Members=ids.ToList()});
+            }else if(folder!=null){
+                if(ids.Any(folder.Members.Contains))return Reject("部分应用已在此文件夹中");
+                foreach(string id in ids)if(!MoveInto(apps[id],target))return false;
+            }else{
+                if(ids.Any(Pins.Contains))return Reject("部分应用已固定，请重新选择");
+                foreach(string id in ids)Toggle(apps[id]);
+            }
+            return true;
+        }
+        public bool Merge(string source,string target){
+            var from=ById(source);var to=ById(target);
+            if(from==null||to==null||from==to)return false;
+            if(from.Members.Count+to.Members.Count>Limit)return Reject("合并后超过 12 个应用");
+            // Include hidden and temporarily offline members, never nest.
+            Pins.RemoveAll(from.Members.Contains);
+            Pins.InsertRange(Pins.FindLastIndex(to.Members.Contains)+1,from.Members);
+            to.Members.AddRange(from.Members);Folders.Remove(from);
+            return true;
+        }
+        public bool SortFolder(string id,Prefs p,bool recent){
+            var f=ById(id);
+            if(f==null)return false;
+            var members=f.Members.Where(visible.ContainsKey);
+            var sorted=(recent?members.OrderByDescending(x=>visible[x].Last(p)):
+                members.OrderBy(x=>visible[x].Title(p),StringComparer.CurrentCultureIgnoreCase)).ToArray();
+            if(sorted.SequenceEqual(members))return false;
+            int next=0;
+            for(int i=0;i<f.Members.Count;i++)if(visible.ContainsKey(f.Members[i]))f.Members[i]=sorted[next++];
+            return true;
+        }
         void Detach(DockFolder f,string app){
             if(f==null)return;
             f.Members.Remove(app);
@@ -141,6 +199,15 @@ namespace Xingyu {
             int index=Pins.FindIndex(group.Members.Contains);
             Pins.RemoveAll(group.Members.Contains);Pins.InsertRange(index,group.Members);
             Folders.Remove(group);return true;
+        }
+        public bool TakeOut(string parent,string key,string target,bool after){
+            var source=Level(parent).FirstOrDefault(s=>s.Key==key);
+            if(parent==null||source==null||source.Grouped||!Root().Any(s=>s.Key==target))return false;
+            if(!MoveInto(source.Items[0],null))return false;
+            // Detaching already puts the item just after its old folder. The
+            // folder itself can disappear if its last member moved out.
+            if(Root().Any(s=>s.Key==target))Reorder(null,key,target,after);
+            return true;
         }
         static List<string> Block(DockSlot slot){
             return slot.Grouped?slot.Folder.Members:new List<string>{slot.Items[0].Id};
@@ -182,10 +249,10 @@ namespace Xingyu {
             if(Error!="")return false;
             if(Root().Count>Math.Max(Limit,slots))return Reject("启动栏最多放 12 项，请先腾出位置或加入文件夹");
             var flat=Flatten();
-            if(flat.Count!=Pins.Count||!new HashSet<string>(flat).SetEquals(Pins))
+            if(flat.Count!=Pins.Count||flat.Distinct().Count()!=flat.Count||!new HashSet<string>(flat).SetEquals(Pins))
                 return Reject("固定入口已变化，请刷新后重试");
             var candidate=p.Clone();
-            candidate.Pins=flat;candidate.DockFolders=Folders;candidate.PinsSet=true;
+            candidate.Pins=flat;candidate.DockFolders=Folders.Select(f=>f.Copy()).ToList();candidate.PinsSet=true;
             if(save!=null&&!save(candidate))return Reject("未能保存，已保留原来的启动栏布局");
             p.Pins=candidate.Pins;p.DockFolders=candidate.DockFolders;p.PinsSet=true;
             return true;

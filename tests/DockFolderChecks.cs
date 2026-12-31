@@ -12,7 +12,6 @@ namespace Xingyu {
         internal static ContextMenu MenuInTest{get{return activeMenu;}}
     }
     sealed partial class DockDrag {
-        partial void Track(Button grip){grip.Tag=this;}
         // Use actual arranged control positions and the same preview and commit
         // paths as the captured gesture. Never reposition the system cursor.
         internal static void DragInTest(Button source,Button destination,double fraction,bool abort=false){
@@ -102,7 +101,7 @@ namespace Xingyu {
                         throw new InvalidOperationException("Inconsistent dock after edit "+round);
                 }else{
                     refused++;
-                    if(before!=Json.Write(p))throw new InvalidOperationException("Rejected edit mutated profile "+round);
+                    if(!SameProfile(before,p))throw new InvalidOperationException("Rejected edit mutated profile "+round);
                 }
             }
             Check(saved>100&&refused>100,"600 mixed pin, sort, folder and failed-save operations preserve all memberships");
@@ -179,7 +178,7 @@ namespace Xingyu {
         static void GroupedDockChecks(){
             var previous=UI.Look;
             try{
-                DockDataChecks();
+                DockDataChecks();DockEditingChecks();
                 using(var h=new Hub(true){P=new Prefs{Theme=8},Data=new Snapshot(),Ready=true,Hotkey="Ctrl + Alt + 空格"}){
                     DockSamples(h);UI.ApplyLook(h.P);
                     Check(!PortableSettings.Encode(h.P).Contains("DockFolders")&&!PortableSettings.Encode(h.P).Contains("影音娱乐")&&
@@ -263,6 +262,12 @@ namespace Xingyu {
                         h.P.Theme=theme;UI.ApplyLook(h.P);
                         w.SelectDockFolder(null);w.Navigate("启动栏");w.ExampleClock();
                         Save(Paint(root,w.Width,w.Height),"dock-groups-"+theme);
+                        ClickIsland(DockButton(root,"NewDockFolder"));
+                        Paint(root,w.Width,w.Height);
+                        ClickIsland(DockButton(root,"DockChoice0"));
+                        ClickIsland(DockButton(root,"DockChoice2"));
+                        Save(Paint(root,w.Width,w.Height),"dock-picker-"+theme);
+                        ClickIsland(DockButton(root,"CancelDockPicker"));
                         var group=h.DockSlots[2];
                         w.SelectDockFolder(group.Folder.Id);w.Navigate("启动栏");w.ExampleClock();
                         Save(Paint(root,w.Width,w.Height),"dock-children-"+theme);
@@ -340,6 +345,7 @@ namespace Xingyu {
                     Check(h.DockSlots[1].Grouped&&h.DockSlots[1].Items.Length==5,"native shelf drop into folder does not launch");
                     ClickIsland(DockButton(surface,"ShelfPin1"));Pump(200);
                     Check(DockPopup.Active!=null&&DockPopup.Active.IsOpen,"fresh folder target remains usable after layout rebuild");
+                    CrossWindowChecks(h,surface,foreground);
                     dock.Hide();Pump(150);
                     Check(DockPopup.Active==null&&GetForegroundWindow()==foreground,"hiding shelf dismisses the folder and preserves foreground");
                 }finally{UI.CloseActiveMenu();DockPopup.Close();dock.Close();}

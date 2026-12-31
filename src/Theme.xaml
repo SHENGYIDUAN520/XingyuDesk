@@ -139,7 +139,9 @@
   <Setter Property="SnapsToDevicePixels" Value="True"/><Setter Property="HasDropShadow" Value="False"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
    <Border x:Name="flyout" Padding="6" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource XYPopLine}" Background="{DynamicResource XYPop}" MinWidth="185">
-    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+     <ScrollViewer x:Name="MenuScroll" Style="{StaticResource MainScrollViewer}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+     </ScrollViewer>
    </Border>
   </ControlTemplate></Setter.Value></Setter>
  </Style>

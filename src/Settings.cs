@@ -57,7 +57,15 @@ namespace Xingyu {
             var pins=hub.DockSlots;
             var heading=UI.Columns(0,-1,0);
             UI.Place(heading,UI.T("管理启动栏",24.5,UI.White,true));
-            UI.Place(heading,UI.Margin(UI.T("已用 "+pins.Count+" / 12",12.5,UI.Soft),13,5),1);
+            var usage=UI.Row(UI.T("已用 "+pins.Count+" / 12",12.5,UI.Soft));
+            if(pinsTab==2){
+                var undo=UI.IconBtn(UI.Undo,"撤销整理  Ctrl + Z",()=>hub.RestoreDock(false),30);
+                var redo=UI.IconBtn(UI.Redo,"重做整理  Ctrl + Y",()=>hub.RestoreDock(true),30);
+                undo.Name="UndoDock";redo.Name="RedoDock";
+                undo.IsEnabled=hub.CanRestoreDock(false);redo.IsEnabled=hub.CanRestoreDock(true);
+                usage.Children.Add(UI.Margin(undo,12,0,2));usage.Children.Add(redo);
+            }
+            UI.Place(heading,UI.Margin(usage,13,2),1);
             UI.Place(heading,SmallLink("返回设置",()=>OpenSettings(0),UI.Back),2);
             content.Children.Add(UI.Margin(heading,0,2,0,12));
             var tabs=new System.Windows.Controls.Primitives.UniformGrid{Columns=3};
