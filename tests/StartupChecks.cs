@@ -45,8 +45,9 @@ namespace Xingyu {
         }
         sealed class TestLoginTask:ILoginTask {
             public bool Enabled{get;private set;}
-            public bool Block;
+            public bool Block, DenyCreate;
             public void Set(bool on){
+                if(on&&DenyCreate&&!Enabled)throw new LoginTaskRegistrationDenied(new UnauthorizedAccessException());
                 if(Block)throw new UnauthorizedAccessException();
                 Enabled=on;
             }
@@ -79,7 +80,20 @@ namespace Xingyu {
                 task.Block=true;
                 try{Startup.Configure(LoginMode.Priority,task,link);}catch(UnauthorizedAccessException){}
                 Check(!task.Enabled&&Startup.Target(link)==Files.Self,"task registration failure leaves ordinary launch intact");
-                task.Block=false;Startup.Configure(LoginMode.Priority,task,link);Startup.Configure(LoginMode.Priority,task,link);
+                task.Block=false;task.DenyCreate=true;
+                Startup.Configure(LoginMode.Priority,task,link);
+                Check(!task.Enabled&&Startup.LinkMode(link)==LoginMode.Priority&&Startup.Arguments(link)=="--tray --priority-start","denied new task falls back to a single high-priority user shortcut");
+                Startup.Configure(LoginMode.Priority,task,link);
+                Check(!task.Enabled&&Startup.LinkMode(link)==LoginMode.Priority,"repeated fallback remains idempotent");
+                task.Block=true;
+                try{Startup.Configure(LoginMode.Normal,task,link);}catch(UnauthorizedAccessException){}
+                Check(Startup.LinkMode(link)==LoginMode.Priority,"failed task removal restores original priority shortcut");
+                task.Block=false;Startup.Configure(LoginMode.Normal,task,link);
+                Check(!task.Enabled&&Startup.LinkMode(link)==LoginMode.Normal,"switch from fallback to normal restores tray-only arguments");
+                Startup.Configure(LoginMode.Priority,task,link);Startup.Configure(LoginMode.Off,task,link);
+                Check(!task.Enabled&&!File.Exists(link),"off removes priority fallback without creating a task");
+                task.DenyCreate=false;
+                Startup.Configure(LoginMode.Priority,task,link);Startup.Configure(LoginMode.Priority,task,link);
                 Check(task.Enabled&&!File.Exists(link),"priority launch replaces only its own shortcut");
                 task.Block=true;
                 try{Startup.Configure(LoginMode.Normal,task,link);}catch(UnauthorizedAccessException){}
@@ -93,6 +107,9 @@ namespace Xingyu {
                 File.WriteAllText(link,"unrelated");
                 Startup.Configure(LoginMode.Off,task,link);
                 Check(File.ReadAllText(link)=="unrelated","leave unrelated startup links untouched");
+                task.DenyCreate=true;
+                try{Startup.Configure(LoginMode.Priority,task,link);}catch(IOException){}
+                Check(File.ReadAllText(link)=="unrelated"&&!task.Enabled,"access denied fallback never replaces a foreign shortcut");
             }finally{if(File.Exists(link))File.Delete(link);}
         }
     }

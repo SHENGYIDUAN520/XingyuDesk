@@ -13,6 +13,11 @@ namespace Xingyu {
         void Set(bool enable);
     }
 
+    // Only raised if task creation was denied and no same-name task exists.
+    sealed class LoginTaskRegistrationDenied : IOException {
+        internal LoginTaskRegistrationDenied(Exception inner):base("Windows 拒绝注册当前用户的优先启动任务。",inner){}
+    }
+
     // Only the user's explicit "priority" choice creates a task. No credentials,
     // elevation, boot trigger, service, or system-wide startup policy change.
     sealed class LoginTask:ILoginTask {
@@ -98,7 +103,18 @@ namespace Xingyu {
                     }
                     if(enable==true&&!(bool)task.Enabled)task.Enabled=true;
                 }else if(enable==true){
-                    task=folder.RegisterTask(name,Definition(sid,Files.Self),Create,sid,null,InteractiveToken,null);
+                    try{task=folder.RegisterTask(name,Definition(sid,Files.Self),Create,sid,null,InteractiveToken,null);}
+                    catch(Exception ex){
+                        if(ex.HResult!=unchecked((int)0x80070005))throw;
+                        // Do not fall back if the task was created or ownership cannot be checked.
+                        try{task=folder.GetTask(name);}
+                        catch(Exception missing){
+                            if(missing.HResult==unchecked((int)0x80070002)||missing.HResult==unchecked((int)0x80070003))
+                                throw new LoginTaskRegistrationDenied(ex);
+                            throw;
+                        }
+                        throw;
+                    }
                 }
                 bool active=task!=null&&(bool)task.Enabled&&Ready((string)task.Xml);
                 if(enable==true&&!active)throw new IOException("优先启动任务未能启用。");

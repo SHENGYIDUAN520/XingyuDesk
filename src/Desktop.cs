@@ -75,9 +75,15 @@ namespace Xingyu {
             get {
                 try{if(new LoginTask().Enabled)return LoginMode.Priority;}
                 catch(Exception e){Files.Log("读取优先启动",e);}
-                return LinkEnabled(Files.AutoLink)?LoginMode.Normal:LoginMode.Off;
+                return LinkMode(Files.AutoLink);
             }
         }
+        internal static LoginMode LinkMode(string link){
+            if(!LinkEnabled(link))return LoginMode.Off;
+            try{return Arguments(link)=="--tray --priority-start"?LoginMode.Priority:LoginMode.Normal;}
+            catch{return LoginMode.Normal;}
+        }
+        public static bool PriorityByShortcut {get{return LinkMode(Files.AutoLink)==LoginMode.Priority;}}
         static bool LinkEnabled(string link){
             if(!OurTarget(link))return false;
             try{
@@ -93,6 +99,15 @@ namespace Xingyu {
                 ws=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 shortcut=ws.CreateShortcut(path);
                 return Convert.ToString(shortcut.TargetPath);
+            }finally{Files.Release((object)shortcut);Files.Release((object)ws);}
+        }
+        internal static string Arguments(string path){
+            if(!File.Exists(path))return "";
+            dynamic ws=null,shortcut=null;
+            try{
+                ws=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                shortcut=ws.CreateShortcut(path);
+                return Convert.ToString(shortcut.Arguments);
             }finally{Files.Release((object)shortcut);Files.Release((object)ws);}
         }
         static bool OurTarget(string path){
@@ -124,21 +139,44 @@ namespace Xingyu {
             // Verify the new launch method before removing the old one.
             if(mode==LoginMode.Priority){
                 bool active=task.Enabled;
-                task.Set(true);
+                try{task.Set(true);}
+                catch(LoginTaskRegistrationDenied e){
+                    if(active||task.Enabled)throw;
+                    bool existed=OurTarget(link);
+                    string old=existed?Arguments(link):"";
+                    string exe=existed?Target(link):Files.Self;
+                    try{
+                        Shortcut(link,exe,"--tray --priority-start");
+                        if(LinkMode(link)!=LoginMode.Priority)throw new IOException("请在 Windows 启动应用中允许星屿桌面，再选择优先启动。");
+                    }catch{
+                        if(existed&&OurTarget(link))Shortcut(link,exe,old);
+                        else if(!existed&&OurTarget(link))File.Delete(link);
+                        throw;
+                    }
+                    Files.Log("优先启动采用当前用户快捷方式兼容模式",e);
+                    return;
+                }
                 try{if(OurTarget(link))File.Delete(link);}
                 catch{if(!active)task.Set(false);throw;}
                 return;
             }
             if(mode==LoginMode.Normal){
-                bool existed=File.Exists(link);
-                Shortcut(link,OurTarget(link)?Target(link):Files.Self,"--tray");
-                if(!LinkEnabled(link))throw new IOException("请在 Windows 启动应用中允许星屿桌面，再切换到普通启动。");
-                try{task.Set(false);}
-                catch{if(!existed&&OurTarget(link))File.Delete(link);throw;}
+                bool existed=OurTarget(link);
+                string old=existed?Arguments(link):"";
+                string exe=existed?Target(link):Files.Self;
+                Shortcut(link,exe,"--tray");
+                try{
+                    if(!LinkEnabled(link))throw new IOException("请在 Windows 启动应用中允许星屿桌面，再切换到普通启动。");
+                    task.Set(false);
+                }catch{
+                    if(existed&&OurTarget(link))Shortcut(link,exe,old);
+                    else if(!existed&&OurTarget(link))File.Delete(link);
+                    throw;
+                }
                 return;
             }
-            if(OurTarget(link))File.Delete(link);
             task.Set(false);
+            if(OurTarget(link))File.Delete(link);
         }
         public static void StartMenu(){Shortcut(Files.StartLink,Files.AppExe,"");}
         public static void RemoveOurMenu(){

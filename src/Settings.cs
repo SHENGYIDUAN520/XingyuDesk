@@ -179,8 +179,10 @@ namespace Xingyu {
                 }
                 UI.Open(menu,pick);
             });
-            string note=current==LoginMode.Priority?"当前用户登录时立即启动，主程序保持高优先级":
-                "普通启动使用启动文件夹，优先启动使用高优先级登录任务";
+            string note=current==LoginMode.Priority?(Startup.PriorityByShortcut?
+                "兼容启动：登录后主程序自行切换高优先级，启动顺序由 Windows 决定":
+                "当前用户登录时立即启动，主程序保持高优先级"):
+                "普通启动使用启动文件夹；优先启动支持计划任务与兼容方式";
             return SettingRow("\uE945","登录时启动",note,pick);
         }
         TextBlock releaseState;
