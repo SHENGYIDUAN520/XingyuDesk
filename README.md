@@ -2,13 +2,13 @@
 
 <img src="src/Mark.png" width="78" alt="星屿桌面图标">
 
-# 星屿桌面 · 2.0.0 桌面组件（开发版）
+# 星屿桌面 · 2.0.0 桌面组件
 
 在 Windows 桌面查看日历、整理待办、了解天气。应用库、启动栏、灵动岛与桌面特效继续沿用原来的设置。
 
-本地验证版，公开版本与下载文件以发行页面为准。
+Windows 10（1809 及以上）或 Windows 11 x64　·　.NET Framework 4.8　·　未签名
 
-**[公开发行版](https://github.com/SHENGYIDUAN520/XingyuDesk/releases/latest)**　·　[2.0.0 开发版指南](docs/guide-2.0.0.html)　·　[测试记录](docs/TESTING.md)　·　[从源码构建](#从源码构建)
+**[下载 Windows x64 版](https://github.com/SHENGYIDUAN520/XingyuDesk/releases/download/v2.0.0/XingyuDesk-2.0.0-win-x64.zip)**　·　[SHA-256 校验](https://github.com/SHENGYIDUAN520/XingyuDesk/releases/download/v2.0.0/XingyuDesk-2.0.0-SHA256.txt)　·　[更新说明](https://github.com/SHENGYIDUAN520/XingyuDesk/releases/tag/v2.0.0)　·　[使用指南](docs/guide-2.0.0.html)　·　[测试记录](docs/TESTING.md)　·　[从源码构建](#从源码构建)
 
 <img src="docs/widgets-overview.png" width="1040" alt="月蝶花庭主题下的日历、待办和三日天气示例">
 
@@ -16,7 +16,7 @@
 
 ## 桌面组件
 
-在首页、托盘右键菜单或「设置 → 桌面布局」选择 **桌面组件**。新装和从旧版升级时，三个组件都默认关闭。预览中的日期和清单可以直接操作，保存的待办会同步到桌面。
+在左侧「首页」下方点击 **桌面组件**，即可选择日历、待办或天气。入口固定在侧栏上方，滚动应用分类时始终可见。也可从托盘右键菜单或「设置 → 常用设置 → 桌面布局」进入。新装和从旧版升级时，三个组件都默认关闭。预览中的日期和清单可以直接操作，保存的待办会同步到桌面。
 
 | 组件 | 使用方法 |
 | :-- | :-- |
@@ -28,7 +28,7 @@
 
 **数据与联网**　待办单独保存在本机 `todos.json`，不上传。天气不读取设备定位。主动搜索会把输入的城市名发送到 [Open-Meteo 地名服务](https://open-meteo.com/en/docs/geocoding-api)。启用并选城后，仅在桌面组件可见时按城市中心坐标请求[天气预报](https://open-meteo.com/en/docs)，约每 30 分钟更新。断网时会标出旧数据，超过 24 小时不再显示。城市、组件布局、天气缓存与待办不随外观配置迁移。
 
-天气来自 [Open-Meteo](https://open-meteo.com/)，地名来自 [GeoNames](https://www.geonames.org/)。数据按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 标注，界面将天气描述译为中文并对数值取整。开发版使用面向非商业用途的免费接口，详见[服务条款](https://open-meteo.com/en/terms)。
+天气来自 [Open-Meteo](https://open-meteo.com/)，地名来自 [GeoNames](https://www.geonames.org/)。数据按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 标注，界面将天气描述译为中文并对数值取整。天气组件使用面向非商业用途的免费接口，详见[服务条款](https://open-meteo.com/en/terms)。
 
 ## 便携外观配置
 
@@ -137,11 +137,11 @@
 ## 第一次使用
 
 1. 在 Windows 10（1809 及以上）或 Windows 11 x64 上将压缩包解压到长期保留的文件夹。程序依赖 .NET Framework 4.8，使用普通用户权限运行。此版本未进行数字签名，请使用附带的 SHA-256 文件核对 ZIP 与 EXE。
-2. 若旧版仍在运行，先从托盘正常退出并备份原程序与本机数据。双击开发包中的 `星屿桌面-2.0.0.exe`。第一次打开会在后台整理应用，后续直接加载本机缓存。右键应用可固定、收藏、改名、调整顺序或分类。
+2. 若旧版仍在运行，先从托盘正常退出并备份原程序与本机数据。解压后双击 `星屿桌面-2.0.0.exe`。第一次打开会在后台整理应用，后续直接加载本机缓存。右键应用可固定、收藏、改名、调整顺序或分类。
 3. 想保留壁纸、只看底部启动栏时，在「设置 → 常用设置」打开「清爽模式」。启动栏右侧的眼睛按钮随时切换原图标。**新用户默认保留原桌面图标、关闭桌面特效，也不会自动添加启动项。**
 4. 在「设置 → 常用设置 → 登录时启动」按需选择启动方式。更换程序位置或删除旧版前，请先在原位置关闭登录启动。
 
-![月蝶花庭主题的应用库首页，启动栏标题旁可进入桌面组件](docs/home-2.0.0.png)
+![月蝶花庭主题的应用库首页，左侧首页下方可进入桌面组件](docs/home-2.0.0.png)
 
 ### 登录时启动
 
@@ -253,7 +253,7 @@
 .\package.ps1 -CertificateThumbprint $thumbprint -OutputDirectory .\build\signed
 ```
 
-第一条命令显式生成未签名测试包。第二条使用证书存储区内的代码签名证书和 Windows SDK 的 SignTool，签名和时间戳使用 SHA-256。默认在当前用户的「个人」证书存储区查找，可用 `-StoreLocation LocalMachine` 切换。签名模式会向时间戳服务发出请求，验证签名、证书指纹与时间戳任一步失败都会停止打包。不要把私钥或证书密码写入代码。
+第一条命令显式生成未签名压缩包。第二条使用证书存储区内的代码签名证书和 Windows SDK 的 SignTool，签名和时间戳使用 SHA-256。默认在当前用户的「个人」证书存储区查找，可用 `-StoreLocation LocalMachine` 切换。签名模式会向时间戳服务发出请求，验证签名、证书指纹与时间戳任一步失败都会停止打包。不要把私钥或证书密码写入代码。
 
 脚本先运行回归测试，只打包 EXE、离线使用指南和配图，解压核验后写入 ZIP 和校验文件。默认输出目录为 `build\release`，同名文件已存在时请选择新目录。脚本不会上传或发布。运行 `Get-FileHash -Algorithm SHA256 -LiteralPath <文件路径>` 可核对 ZIP 和解压后的 EXE。校验值用于检查文件是否一致，发布者身份需由可信数字签名验证。
 

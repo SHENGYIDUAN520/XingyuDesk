@@ -22,7 +22,7 @@ namespace Xingyu {
         readonly Viewbox shell;
         bool transition;
         readonly DockPanel body;
-        readonly StackPanel navigation;
+        readonly StackPanel primaryNav,navigation;
         readonly ScrollViewer scroller,navScroll;
         readonly StackPanel content;
         readonly TextBox query;
@@ -36,7 +36,7 @@ namespace Xingyu {
         readonly DispatcherTimer trimAfterHide=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(25)};
         TextBlock clockText,dateText;
         string page="首页",gameFilter="全部",packFilter="全部";
-        bool silent,ask;
+        bool silent,ask,widgetFromSettings;
         Grid modal;
         int highlighted=-1;
         List<Entry> current=new List<Entry>();
@@ -54,22 +54,22 @@ namespace Xingyu {
             var layout=UI.Columns(201,1,-1);
             stage.Children.Add(new Frost(false,21));
             stage.Children.Add(layout);
-            var side=UI.Rows(72,-1,112);side.Margin=new Thickness(12,0,11,0);
+            var side=UI.Rows(72,0,-1,110);side.Margin=new Thickness(12,0,11,0);
             var sidebar=UI.Box(side,"#0F192E");sidebar.Background=UI.Gradient("#131F39","#0D152A",82);sidebar.CornerRadius=new CornerRadius(21,0,0,21);
             UI.Place(layout,sidebar);
             UI.Place(layout,UI.Rule(true,"#283652"),1);
-            var brand=UI.Row(Icons.Image(Icons.Logo,36),UI.Margin(UI.T(Files.Brand,19,"#FDFBFC",true),11));
-            brand.Margin=new Thickness(12,1,0,0);AllowDrag(brand);
+            var brand=BrandHeader();AllowDrag(brand);
             UI.Place(side,brand);
+            // Main destinations stay visible even when custom categories overflow.
+            primaryNav=UI.Margin(UI.Col(),0,0,4);primaryNav.Name="PrimaryNavigation";
+            UI.Place(side,primaryNav,0,1);
             navigation=UI.Col();navigation.Margin=new Thickness(0,0,4,0);
             navScroll=UI.Scroll(navigation);navScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
             navScroll.Style=(Style)Application.Current.FindResource("NavScrollViewer");
-            System.Windows.Automation.AutomationProperties.SetName(navScroll,"应用导航和分类");
-            UI.Place(side,navScroll,0,1);
-            var bottom=UI.Col(UI.Rule(false,"#263550",4));bottom.Margin=new Thickness(0,0,4,5);
-            bottom.Children.Add(NavButton("安装清单",UI.List,-1,UI.Soft));
-            bottom.Children.Add(NavButton("设置",UI.Settings,-1,UI.Soft));
-            sidebarFoot=bottom;UI.Place(side,bottom,0,2);
+            System.Windows.Automation.AutomationProperties.SetName(navScroll,"应用分类");
+            UI.Place(side,navScroll,0,2);
+            sidebarFoot=UI.Margin(UI.Col(),0,0,4,5);
+            UI.Place(side,sidebarFoot,0,3);
             var right=UI.Rows(78,-1,40);
             UI.Place(layout,right,2);
             var top=UI.Columns(-1,22,44,40,21,40,39);top.Margin=new Thickness(27,0,18,0);
@@ -164,6 +164,36 @@ namespace Xingyu {
             PreviewKeyDown+=KeyPress;
         }
         readonly StackPanel sidebarFoot;
+        static FrameworkElement BrandHeader(){
+            // Optical spacing and matching stroke weights for 星、屿、桌、面.
+            // Inline geometry keeps the mark independent of installed CJK fonts.
+            var forms=new[]{
+                "M5,2.6 H19 V10 H5 Z M5,6.3 H19 M6.3,12 Q5.1,14.9 2.9,16.5 M5.5,14.1 H20 M5.8,17.8 H18.7 M2.1,21.6 H21.9 M12,11.6 V21.6",
+                "M5.4,3.4 V18 M2,8.1 V18.8 L8.8,17.4 M8.8,8.1 V19.5 M13.6,2.2 L12.2,10.3 H21.2 Q21.1,16.7 20.2,20 Q19.7,22.4 15.8,21.5 M13.2,5.1 H21.4 M11.2,15.6 L17.7,15.2",
+                "M12,1.7 V6.6 M12,3.3 H20.1 M4.6,6.6 H19.4 V13.3 H4.6 Z M4.6,9.95 H19.4 M2,16.5 H22 M12,13.3 V22.4 M10.1,16.6 Q7.3,19.9 2.5,21.5 M13.9,16.6 Q16.8,20 21.5,21.5",
+                "M2,2.8 H22 M12.6,2.8 L10.7,7.1 M3.1,7.1 H20.9 V21.3 H3.1 Z M8.3,7.1 V21.3 M15.7,7.1 V21.3 M8.3,11.8 H15.7 M8.3,16.55 H15.7"
+            };
+            var word=new Canvas{Width=108,Height=24,UseLayoutRounding=false,SnapsToDevicePixels=false};
+            for(int i=0;i<forms.Length;i++){
+                var data=Geometry.Parse(forms[i]);data.Freeze();
+                var glyph=new System.Windows.Shapes.Path{Data=data,Stroke=UI.B("#FDFBFC"),StrokeThickness=1.78,
+                    StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round};
+                Canvas.SetLeft(glyph,i*28);word.Children.Add(glyph);
+            }
+            var title=new Viewbox{Child=word,Width=101,Height=22.5,Name="BrandWordmark"};
+            var sub=new UniformGrid{Columns=11,Rows=1,Width=103,Height=14};
+            foreach(char letter in "XINGYU DESK"){
+                var part=UI.Num(letter.ToString(),9.4,UI.Soft,true);
+                part.TextTrimming=TextTrimming.None;part.TextAlignment=TextAlignment.Center;
+                sub.Children.Add(part);
+            }
+            var lockup=UI.Col(title,UI.Margin(sub,0,1));
+            var mark=UI.Row(Icons.Image(Icons.Logo,39),UI.Margin(lockup,11));
+            mark.HorizontalAlignment=HorizontalAlignment.Center;
+            var header=UI.Box(mark,null,0);header.Name="BrandHeader";
+            System.Windows.Automation.AutomationProperties.SetName(header,Files.Brand);
+            return header;
+        }
         void Drag(){
             if(Mouse.LeftButton==MouseButtonState.Pressed)try{DragMove();}catch{}
         }
@@ -235,6 +265,7 @@ namespace Xingyu {
             }));
         }
         public void Navigate(string key){
+            if(key=="桌面组件"&&page!=key)widgetFromSettings=page=="设置"&&!Finding;
             if(key=="灵动岛"){settingsTab=3;key="设置";}
             silent=true;query.Text="";silent=false;
             if(key=="游戏库")gameFilter="全部";
@@ -306,9 +337,9 @@ namespace Xingyu {
             UI.Split(m);m.Items.Add(UI.Item("新建分类",UI.Folder,delegate{hub.AskGroup(null);}));
             return m;
         }
-        UIElement NavButton(string label,string code,int count,string color){
+        Button NavButton(string label,string code,int count,string color){
             bool active=page==label&&(page=="安装清单"||!Finding);
-            if(label=="设置"&&new[]{"扫描目录","分类管理","已隐藏","启动栏","桌面组件"}.Contains(page)&&!Finding)active=true;
+            if(label=="设置"&&new[]{"扫描目录","分类管理","已隐藏","启动栏"}.Contains(page)&&!Finding)active=true;
             var row=UI.Columns(25,-1,0);
             bool silk=P.Theme==0;
             UI.Place(row,UI.Glyph(code,16,silk?(active?"#FFF6E8":"#EDC3C5"):active?UI.Blue:color));
@@ -321,7 +352,7 @@ namespace Xingyu {
                 badge.VerticalAlignment=VerticalAlignment.Center;UI.Place(row,badge,2);
             }
             var btn=UI.Btn(row,()=>Navigate(label),count>=0?label+"  ·  "+count+" 项":label);
-            btn.Padding=new Thickness(7,0,6,0);btn.Height=31;btn.Margin=new Thickness(0,1,0,1);
+            btn.Padding=new Thickness(7,0,6,0);btn.Height=31;btn.Margin=new Thickness(0,0,0,1);
             if(active){
                 btn.Background=silk?(Brush)UI.Paint(UI.Parse("#38FFFFFF")):UI.IsLightPalette?UI.Gradient("#253460","#243553",5):UI.Gradient("#365B9B","#253460",6);
                 btn.BorderBrush=silk?UI.Paint(UI.Parse("#79F7D2CA")):UI.B("#4A679F");
@@ -335,15 +366,17 @@ namespace Xingyu {
         }
         void BuildSide(){
             var all=hub.Visible;
+            primaryNav.Children.Clear();
             navigation.Children.Clear();
-            navigation.Children.Add(NavButton("首页",UI.Home,-1,UI.Soft));
-            navigation.Children.Add(NavButton("全部应用",UI.Apps,all.Count(x=>!x.Game(P)),UI.Soft));
-            navigation.Children.Add(NavButton("游戏库",UI.Game,all.Count(x=>x.Game(P)),UI.Soft));
-            navigation.Children.Add(NavButton("我的收藏",UI.Star,all.Count(x=>P.Stars.Contains(x.Id)),UI.Soft));
-            navigation.Children.Add(NavButton("最近打开",UI.Clock,-1,UI.Soft));
-            navigation.Children.Add(UI.Margin(UI.Rule(false,"#253752"),7,7,7,3));
+            primaryNav.Children.Add(NavButton("首页",UI.Home,-1,UI.Soft));
+            primaryNav.Children.Add(WidgetNavigation());
+            primaryNav.Children.Add(NavButton("全部应用",UI.Apps,all.Count(x=>!x.Game(P)),UI.Soft));
+            primaryNav.Children.Add(NavButton("游戏库",UI.Game,all.Count(x=>x.Game(P)),UI.Soft));
+            primaryNav.Children.Add(NavButton("我的收藏",UI.Star,all.Count(x=>P.Stars.Contains(x.Id)),UI.Soft));
+            primaryNav.Children.Add(NavButton("最近打开",UI.Clock,-1,UI.Soft));
+            primaryNav.Children.Add(UI.Margin(UI.Rule(false,"#253752"),7,4,7,2));
             var label=UI.Columns(-1,28);UI.Place(label,UI.Margin(UI.T("应用分类",12,P.Theme==0?"#F0C6C5":UI.Mute,true),12));UI.Place(label,UI.IconBtn(UI.Plus,"新建分类",delegate{hub.AskGroup(null);},26,P.Theme==0?"#F0C6C5":UI.Mute),1);
-            navigation.Children.Add(UI.Margin(label,0,1,3,3));
+            primaryNav.Children.Add(UI.Margin(label,0,1,3,2));
             foreach(string c in hub.Cats){
                 int n=all.Count(x=>x.Group(P)==c);
                 if(n>0||P.Categories.Contains(c))navigation.Children.Add(NavButton(c,UI.Symbol(c),n,UI.ColorFor(c)));
@@ -453,7 +486,7 @@ namespace Xingyu {
                 UI.Margin(Counter(games.ToString(),"游戏","游戏库"),8));
             UI.Place(bannerGrid,count,2);banner.Children.Add(bannerGrid);content.Children.Add(banner);
             var pins=hub.DockSlots;
-            Section("启动栏",UI.Row(WidgetLink(),UI.Margin(SmallLink("管理",()=>hub.ManagePins()),12)),18,6);
+            Section("启动栏",SmallLink("管理",()=>hub.ManagePins()),18,6);
             if(pins.Count==0){
                 var add=UI.LabelBtn(UI.Plus,"固定常用应用",()=>hub.PickDockApps(null,false));content.Children.Add(UI.Margin(UI.Center(add),0,5,0,10));
             }else{

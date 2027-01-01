@@ -569,7 +569,7 @@ namespace Xingyu {
                 var rename=UI.IconBtn(UI.Edit,"编辑分类名",delegate{
                     Ask("编辑分类","最多 12 个字符。",cat,delegate(string s){
                         if(s==cat)return;
-                        if(s==""||s.Length>12||hub.Cats.Contains(s)||new[]{"首页","全部应用","游戏库","游戏","我的收藏","最近打开","安装清单","设置","特效中心","已隐藏","启动栏","搜索","搜索结果","应用详情","添加应用","扫描目录","分类管理"}.Contains(s)){Toast("名称重复或不可用");return;}
+                        if(s==""||s.Length>12||hub.Cats.Contains(s)||new[]{"首页","全部应用","游戏库","游戏","我的收藏","最近打开","安装清单","设置","特效中心","桌面组件","已隐藏","启动栏","搜索","搜索结果","应用详情","添加应用","扫描目录","分类管理"}.Contains(s)){Toast("名称重复或不可用");return;}
                         int index=P.Categories.IndexOf(cat);if(index<0)return;
                         P.Categories[index]=s;
                         foreach(string id in P.Groups.Where(k=>k.Value==cat).Select(k=>k.Key).ToList())P.Groups[id]=s;

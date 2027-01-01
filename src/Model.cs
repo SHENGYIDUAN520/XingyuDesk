@@ -12,7 +12,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("星屿桌面")]
-[assembly: AssemblyDescription("星屿桌面 · 桌面组件、应用与游戏库（开发版）")]
+[assembly: AssemblyDescription("星屿桌面 · 桌面组件、应用与游戏库")]
 [assembly: AssemblyProduct("星屿桌面")]
 [assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("2.0.0.0")]

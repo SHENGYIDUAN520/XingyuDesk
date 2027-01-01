@@ -46,6 +46,7 @@ namespace Xingyu {
                 WidgetSettingsChecks();
                 WidgetLayoutChecks();
                 CalendarChecks();
+                WidgetNavigationChecks();
                 WidgetCenterChecks();
                 TodoChecks();
                 WeatherChecks();
@@ -141,6 +142,46 @@ namespace Xingyu {
             }
             Check(months==7200,"both week starts cover every month in 1900–2199");
         }
+        static void WidgetNavigationChecks(){
+            using(var s=new WidgetScene()){
+                var nav=s.W.NavScrollForTest;
+                foreach(int theme in UI.ThemeOrder){
+                    s.H.P.Theme=theme;UI.ApplyLook(s.H.P);
+                    s.W.TabForTest(4);s.Layout();
+                    var fixedLinks=(StackPanel)s.Find("PrimaryNavigation");
+                    var entry=(Button)s.Find("OpenWidgets");
+                    var title=(TextBlock)s.Find("WidgetNavTitle");
+                    var tip=(TextBlock)s.Find("WidgetNavSubtitle");
+                    var brand=(FrameworkElement)s.Find("BrandHeader");
+                    var mark=(Viewbox)s.Find("BrandWordmark");
+                    Check(entry==fixedLinks.Children[1]&&entry.ActualWidth>150&&entry.ActualHeight>=48&&
+                        title.Text=="桌面组件"&&tip.Text=="日历 · 待办 · 天气"&&tip.ActualWidth>=88&&
+                        System.Windows.Automation.AutomationProperties.GetName(entry)=="桌面组件"&&
+                        nav.ScrollableHeight<1&&mark.ActualWidth>=98&&((Canvas)mark.Child).Children.Count==4&&
+                        System.Windows.Automation.AutomationProperties.GetName(brand)==Files.Brand,
+                        "fixed widget destination and accessible wordmark fit above ten categories on theme "+theme);
+                }
+                s.H.P.Categories.AddRange(Enumerable.Range(1,24).Select(n=>"导航分类"+n));
+                s.Go("全部应用");
+                var button=s.Find("OpenWidgets");
+                var origin=button.TranslatePoint(new Point(),s.Root);
+                nav.ScrollToBottom();s.Layout();
+                Check(nav.VerticalOffset>100&&button.TranslatePoint(new Point(),s.Root)==origin&&origin.Y<150,
+                    "scrolling custom categories keeps widgets in the same reachable position");
+                s.Click("OpenWidgets");
+                var settings=s.W.NavFooterForTest.Children.OfType<Button>().Last();
+                Check(s.Find("WidgetPreview")!=null&&s.Find("BackToWidgetSettings")==null&&
+                    System.Windows.Automation.AutomationProperties.GetItemStatus(s.Find("OpenWidgets"))=="已选中"&&
+                    ((SolidColorBrush)settings.Background).Color.A==0,
+                    "the widget page has its own selection instead of also highlighting settings");
+                s.W.TabForTest(0);s.Layout();s.Click("SettingsWidgets");
+                s.Click("BackToWidgetSettings");
+                Check(s.Find("SettingsWidgets")!=null&&s.Find("LoginModePicker")!=null&&!s.H.Widgets.Enabled,
+                    "settings still opens and returns from widgets without enabling cards");
+                s.W.ExampleSearch("查询");s.Layout();s.Click("OpenWidgets");
+                Check(s.Find("WidgetPreview")!=null&&s.W.Fits,"the fixed widget entry also exits search");
+            }
+        }
         static void WidgetCenterChecks(){
             using(var scene=new WidgetScene()){
                 var h=scene.H;var c=h.Widgets.Calendar;var cursor=c.Cursor;
@@ -164,7 +205,7 @@ namespace Xingyu {
                     double scale=new[]{1,1.25,1.5,1.75,2,2.25,2.5,3,3.5,4}[n++];
                     h.P.Theme=theme;UI.ApplyLook(h.P);
                     VisualTreeHelper.SetRootDpi(scene.Root,new DpiScale(scale,scale));
-                    scene.Go("设置");scene.Click("OpenWidgets");
+                    scene.Go("设置");scene.Click("SettingsWidgets");
                     var grid=(UniformGrid)scene.Find("CalendarDays");
                     var bounds=grid.TransformToAncestor(scene.Root).TransformBounds(new Rect(grid.RenderSize));
                     var last=(Button)grid.Children[41];
@@ -180,6 +221,12 @@ namespace Xingyu {
                 s.H.Hotkey="Ctrl + Alt + 空格";
                 s.Go("首页");s.W.ExampleClock();s.Capture("home-2.0.0");
                 s.Go("设置");s.Capture("settings-2.0.0");
+                foreach(int theme in new[]{5,2,0,4,7}){
+                    s.H.P.Theme=theme;UI.ApplyLook(s.H.P);
+                    s.W.TabForTest(4);s.Layout();s.Capture("navigation-apps-"+theme);
+                    s.Go("首页");s.W.ExampleClock();s.Capture("navigation-home-"+theme);
+                }
+                s.H.P.Theme=8;UI.ApplyLook(s.H.P);s.W.TabForTest(0);
                 var sample=new DateTime(2027,1,8);
                 s.H.Widgets.Calendar.Cursor.Rollover(sample);
                 TodoSample(s.H.Widgets.Todo,sample);

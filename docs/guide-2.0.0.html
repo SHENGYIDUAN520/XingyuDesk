@@ -31,7 +31,7 @@ footer{padding:6px 6px 42px;text-align:center}.quiet{color:var(--muted);font-siz
 </style>
 </head>
 <body id="top">
-<header><img src="../src/Mark.png" width="66" height="66" alt=""><div><h1>星屿桌面</h1><small>2.0.0 桌面组件开发版　·　Windows x64　·　离线使用指南</small></div></header>
+<header><img src="../src/Mark.png" width="66" height="66" alt=""><div><h1>星屿桌面</h1><small>2.0.0 桌面组件　·　Windows x64　·　离线使用指南</small></div></header>
 <main>
 <nav aria-label="指南目录">
 <a href="#start"><b>01</b>开始使用</a><a href="#widgets"><b>02</b>桌面组件</a>
@@ -50,12 +50,12 @@ footer{padding:6px 6px 42px;text-align:center}.quiet{color:var(--muted);font-siz
 <li>双击 <strong>星屿桌面-2.0.0.exe</strong>。首次启动会自动整理应用和游戏，以后先显示缓存，再后台同步。</li>
 <li>按 <kbd>Ctrl + Alt + 空格</kbd> 打开应用库。搜索程序，右键选择固定到启动栏。托盘图标也能打开应用库和设置。</li>
 </ol>
-<figure><img src="home-2.0.0.png" alt="应用库首页，启动栏标题右侧可进入桌面组件"><figcaption>本指南以示例应用、曲目和指标演示功能。</figcaption></figure>
+<figure><img src="home-2.0.0.png" alt="应用库首页，左侧首页下方可进入桌面组件"><figcaption>本指南以示例应用、曲目和指标演示功能。</figcaption></figure>
 <aside>第一次使用 2.0 时，三个组件均为关闭状态。打开<a href="#widgets">桌面组件</a>，只开启想放到桌面上的卡片。</aside>
 </section>
 <section id="widgets">
 <h2><b>02</b>桌面组件</h2>
-<p>从首页启动栏上方、托盘右键菜单，或「设置 → 桌面布局」进入<strong>桌面组件</strong>。切换日历、待办、天气标签，打开「在桌面显示」。左侧预览可直接操作，保存的待办会写入本机清单。</p>
+<p>点击左侧「首页」下方的<strong>桌面组件</strong>。这个入口始终固定在侧栏上方，也可从托盘右键菜单或「设置 → 常用设置 → 桌面布局」进入。切换日历、待办、天气标签，打开「在桌面显示」。左侧预览可直接操作，保存的待办会写入本机清单。</p>
 <figure><img src="widgets-overview.png" alt="月蝶花庭主题的日历、待办和天气卡片"><figcaption>三张卡片可以单独启用。图中日期、待办与天气均为演示数据。</figcaption></figure>
 <h3>调整位置和大小</h3>
 <ul>
@@ -80,7 +80,7 @@ footer{padding:6px 6px 42px;text-align:center}.quiet{color:var(--muted);font-siz
 <figure><img loading="lazy" src="widgets-weather.png" alt="广州示例天气、体感温度、降水概率、三日预报和温度单位"><figcaption>当前天气采用气象模型数据。降水一栏为当天最高降水概率，三日预报依次显示最高和最低温度。</figcaption></figure>
 <p>左下角显示城市当地的数据时间。指向时间可查看本机更新时间。桌面卡片可见时通常每 30 分钟更新，也可点刷新按钮。关闭卡片或进入暂停状态会停止预报请求。更换温标无需联网。</p>
 <p>更新失败时会标明「旧数据」并保留上一次结果，预报改用具体日期。失败后依次间隔 5、15、30 分钟重试，最长间隔 30 分钟。超过 24 小时的缓存不再显示。点天气城市旁的叉号可清除所选城市及天气缓存。</p>
-<p class="quiet">天气来自 <a href="https://open-meteo.com/">Open-Meteo</a>，地名来自 <a href="https://www.geonames.org/">GeoNames</a>。数据按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 标注，已翻译天气描述并对数值取整。开发版使用面向非商业用途的免费接口，详见<a href="https://open-meteo.com/en/terms">服务条款</a>。以上链接需手动打开，阅读本指南无需联网。</p>
+<p class="quiet">天气来自 <a href="https://open-meteo.com/">Open-Meteo</a>，地名来自 <a href="https://www.geonames.org/">GeoNames</a>。数据按 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 标注，已翻译天气描述并对数值取整。天气组件使用面向非商业用途的免费接口，详见<a href="https://open-meteo.com/en/terms">服务条款</a>。以上链接需手动打开，阅读本指南无需联网。</p>
 </section>
 <section id="effects">
 <h2><b>03</b>特效与高刷</h2>
@@ -206,7 +206,7 @@ footer{padding:6px 6px 42px;text-align:center}.quiet{color:var(--muted);font-siz
 <p>在「设置 → 关于与维护」手动检查新版本或关闭自动检查。默认每天最多自动查询一次 GitHub 公开正式版，程序不会自动下载安装。</p>
 <ol>
 <li>先打开「本机数据」目录，再通过托盘菜单正常退出星屿桌面。这样会恢复本次改变的桌面图标状态，保留自启、分类、收藏和清爽模式偏好。</li>
-<li>备份原程序与 <code>%LOCALAPPDATA%\XingyuDesk</code>。可在 <a href="https://github.com/SHENGYIDUAN520/XingyuDesk/releases/latest">GitHub 正式版页面</a>下载同一版本的 ZIP 和 SHA-256 文件。本地测试版请使用随包提供的校验文件。用 PowerShell 的 <code>Get-FileHash</code> 核对 ZIP 及解压后 EXE 的校验值。</li>
+<li>备份原程序与 <code>%LOCALAPPDATA%\XingyuDesk</code>。可在 <a href="https://github.com/SHENGYIDUAN520/XingyuDesk/releases/latest">GitHub 正式版页面</a>下载同一版本的 ZIP 和 SHA-256 文件。用 PowerShell 的 <code>Get-FileHash</code> 核对 ZIP 及解压后 EXE 的校验值。</li>
 <li>在原位置替换程序并保留原文件名，重新启动。如果需要移动位置，先关闭原自启，在新位置重新启用。</li>
 </ol>
 <aside>准备停用时，选择「恢复原桌面并停用自启」。如果原桌面图标本来就隐藏，程序会保留原状态。需要手动恢复时右键 Windows 桌面，选择「查看 → 显示桌面图标」。</aside>

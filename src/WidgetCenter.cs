@@ -10,10 +10,46 @@ namespace Xingyu {
     sealed partial class Library {
         DesktopWidget selectedWidget;
         Border widgetPreview;
+        static readonly Geometry tileStar=Geometry.Parse("M16.3,0.6 Q17.1,4.8 21.4,5.7 Q17.1,6.5 16.3,10.8 Q15.4,6.5 11.2,5.7 Q15.4,4.8 16.3,0.6 Z");
+        Button WidgetNavigation(){
+            bool active=page=="桌面组件"&&!Finding;
+            var accent=UI.B(UI.Blue).Color;
+            var symbol=new Canvas{Width=22,Height=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            for(int i=0;i<3;i++){
+                var tile=UI.Size(UI.Box(null,UI.Blue,2.4),8.2,8.2);
+                tile.Opacity=i==1?.58:i==2?.82:1;
+                Canvas.SetLeft(tile,i==2?12.3:1.5);Canvas.SetTop(tile,i==0?1.5:12.3);
+                symbol.Children.Add(tile);
+            }
+            symbol.Children.Add(new System.Windows.Shapes.Path{Data=tileStar,Fill=UI.B(UI.Purple)});
+            var row=UI.Columns(25,-1,14);
+            UI.Place(row,symbol);
+            var title=UI.T("桌面组件",14.3,active?UI.Blue:UI.White,true);
+            title.Name="WidgetNavTitle";
+            var subtitle=UI.T("日历 · 待办 · 天气",11.4,UI.Soft);
+            subtitle.Name="WidgetNavSubtitle";
+            var words=UI.Col(title,UI.Margin(subtitle,0,1));
+            words.VerticalAlignment=VerticalAlignment.Center;
+            UI.Place(row,UI.Margin(words,7,0,1),1);
+            UI.Place(row,UI.G(UI.Arrow,10.5,active?UI.Blue:UI.Soft),2);
+            var b=UI.Btn(row,()=>Navigate("桌面组件"),"桌面组件\n日历、待办与天气");
+            b.Name="OpenWidgets";b.Height=50;b.Margin=new Thickness(0,1,0,2);b.Padding=new Thickness(7,0,9,0);
+            b.Background=UI.Paint(UI.Alpha(accent,active?(UI.IsLightPalette?34:44):(UI.IsLightPalette?12:17)));
+            b.BorderBrush=UI.Paint(UI.Alpha(accent,active?126:44));
+            if(active){
+                var rail=UI.Size(UI.Box(null,UI.Blue,2),3,23);
+                rail.VerticalAlignment=VerticalAlignment.Center;rail.HorizontalAlignment=HorizontalAlignment.Left;
+                rail.Margin=new Thickness(-5,0,0,0);b.Content=null;b.Content=UI.Layers(row,rail);
+            }
+            System.Windows.Automation.AutomationProperties.SetItemStatus(b,active?"已选中":"");
+            System.Windows.Automation.AutomationProperties.SetHelpText(b,"查看并启用日历、待办和天气");
+            return b;
+        }
         Button WidgetLink(){
-            var link=SmallLink("桌面组件",()=>Navigate("桌面组件"),UI.GridIcon);
+            var link=UI.LabelBtn(UI.GridIcon,"桌面组件",()=>Navigate("桌面组件"));
+            link.Height=28;link.Padding=new Thickness(10,0,10,0);
             System.Windows.Automation.AutomationProperties.SetName(link,"桌面组件");
-            link.Name="OpenWidgets";return link;
+            link.Name="SettingsWidgets";return link;
         }
         internal void OpenWidget(DesktopWidget module){
             if(ask)return;
@@ -67,9 +103,11 @@ namespace Xingyu {
             var top=UI.Columns(0,-1,0);
             UI.Place(top,UI.T("桌面组件",24.5,UI.White,true));
             UI.Place(top,UI.Margin(UI.T("已开启 "+modules.Count(m=>m.Enabled)+" / "+modules.Length,13,UI.Soft),14,5),1);
-            var back=SmallLink("返回设置",()=>OpenSettings(0),UI.Back);
-            System.Windows.Automation.AutomationProperties.SetName(back,"返回设置");
-            UI.Place(top,back,2);
+            if(widgetFromSettings){
+                var back=SmallLink("返回设置",()=>OpenSettings(0),UI.Back);
+                System.Windows.Automation.AutomationProperties.SetName(back,"返回设置");
+                back.Name="BackToWidgetSettings";UI.Place(top,back,2);
+            }
             content.Children.Add(UI.Margin(top,0,2,0,13));
             var tabs=new UniformGrid{Rows=1};
             foreach(var option in modules){
