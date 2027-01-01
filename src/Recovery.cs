@@ -10,6 +10,7 @@ namespace Xingyu {
     // session in which this instance actually changed the desktop's visibility flag.
     static class Bootstrap {
         [STAThread] public static int Main(string[] args) {
+            if(Array.IndexOf(args,LoginTask.RegisterCommand)>=0)return LoginTask.RegisterApproved(args);
             if(args.Length==2&&args[0]=="--icon-guard")return DesktopLease.Watch(args[1]);
             return Host.Main(args);
         }

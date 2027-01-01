@@ -140,15 +140,15 @@ namespace Xingyu {
             Closing+=delegate(object s,System.ComponentModel.CancelEventArgs e){if(!hub.Ending&&!hub.Demo){e.Cancel=true;Collapse();}};
             trimAfterHide.Tick+=delegate{
                 trimAfterHide.Stop();if(IsVisible||ask)return;
-                ReleaseRows();ClearIndex();content.Children.Clear();preview=null;skyBanner=null;refreshIslandScale=null;rateText=refreshBadge=effectStatus=null;clockText=dateText=searchCount=null;
+                ReleaseRows();ClearIndex();ClearWidgetPreview();content.Children.Clear();preview=null;skyBanner=null;refreshIslandScale=null;rateText=refreshBadge=effectStatus=null;clockText=dateText=searchCount=null;
                 Icons.Retain(hub.Pins,true);
             };
             IsVisibleChanged+=delegate{
                 if(IsVisible){trimAfterHide.Stop();clock.Start();Time();ShowStatus(hub.Sync!=null&&hub.Sync.Busy);}
-                else{clock.Stop();toastClock.Stop();debounce.Stop();toastVersion++;toast.Visibility=Visibility.Collapsed;if(!hub.Ending)trimAfterHide.Start();Motion.Rotate((FrameworkElement)refresh.Content,false);}
+                else{CloseCityPicker();clock.Stop();toastClock.Stop();debounce.Stop();toastVersion++;toast.Visibility=Visibility.Collapsed;if(!hub.Ending)trimAfterHide.Start();Motion.Rotate((FrameworkElement)refresh.Content,false);}
             };
             StateChanged+=delegate{
-                if(WindowState==WindowState.Minimized){clock.Stop();Motion.Rotate((FrameworkElement)refresh.Content,false);}
+                if(WindowState==WindowState.Minimized){CloseCityPicker();clock.Stop();Motion.Rotate((FrameworkElement)refresh.Content,false);}
                 else if(IsVisible){clock.Start();Time();ShowStatus(hub.Sync!=null&&hub.Sync.Busy);}
             };
             Closed+=delegate{Motion.ResetTransition(shell);Motion.ResetTransition(content);trimAfterHide.Stop();debounce.Stop();appearanceTimer.Stop();fxSave.Stop();ReleaseRows();};
@@ -251,6 +251,7 @@ namespace Xingyu {
             clockText=null;dateText=null;preview=null;skyBanner=null;refreshIslandScale=null;rateText=refreshBadge=effectStatus=null;
             debounce.Stop();scroller.IsHitTestVisible=true;
             ReleaseRows();resultsOpen=false;searchCount=null;
+            ClearWidgetPreview();
             BuildSide();content.Children.Clear();
             try{
                 if(Finding&&page!="安装清单")SearchItems();
@@ -260,6 +261,7 @@ namespace Xingyu {
                 else if(page=="应用详情")DetailsView();
                 else if(page=="设置")Settings();
                 else if(page=="特效中心")Effects();
+                else if(page=="桌面组件")WidgetCenter();
                 else if(page=="扫描目录")Directories();
                 else if(page=="分类管理")EditGroups();
                 else if(page=="启动栏")Pins();
@@ -292,6 +294,7 @@ namespace Xingyu {
         }
         void Time(){
             var now=DateTime.Now;
+            if(widgetPreview!=null&&IsVisible)selectedWidget.Tick(now);
             if(clockText!=null)clockText.Text=now.ToString("HH:mm",CultureInfo.InvariantCulture);
             if(dateText!=null)dateText.Text=now.ToString("M 月 d 日    dddd",CultureInfo.GetCultureInfo("zh-CN"));
         }
@@ -305,7 +308,7 @@ namespace Xingyu {
         }
         UIElement NavButton(string label,string code,int count,string color){
             bool active=page==label&&(page=="安装清单"||!Finding);
-            if(label=="设置"&&new[]{"扫描目录","分类管理","已隐藏","启动栏"}.Contains(page)&&!Finding)active=true;
+            if(label=="设置"&&new[]{"扫描目录","分类管理","已隐藏","启动栏","桌面组件"}.Contains(page)&&!Finding)active=true;
             var row=UI.Columns(25,-1,0);
             bool silk=P.Theme==0;
             UI.Place(row,UI.Glyph(code,16,silk?(active?"#FFF6E8":"#EDC3C5"):active?UI.Blue:color));
@@ -450,7 +453,7 @@ namespace Xingyu {
                 UI.Margin(Counter(games.ToString(),"游戏","游戏库"),8));
             UI.Place(bannerGrid,count,2);banner.Children.Add(bannerGrid);content.Children.Add(banner);
             var pins=hub.DockSlots;
-            Section("启动栏",SmallLink("管理",()=>hub.ManagePins()),18,6);
+            Section("启动栏",UI.Row(WidgetLink(),UI.Margin(SmallLink("管理",()=>hub.ManagePins()),12)),18,6);
             if(pins.Count==0){
                 var add=UI.LabelBtn(UI.Plus,"固定常用应用",()=>hub.PickDockApps(null,false));content.Children.Add(UI.Margin(UI.Center(add),0,5,0,10));
             }else{

@@ -20,6 +20,7 @@ namespace Xingyu {
             if(p==null)throw new InvalidDataException("配置为空");
             p.Pins=CleanList(p.Pins);p.Stars=CleanList(p.Stars);p.Hidden=CleanList(p.Hidden);
             DockLayout.Validate(p);
+            p.Widgets=WidgetSettings.Validate(p.Widgets);
             p.ExtraGames=CleanList(p.ExtraGames);p.ExtraTools=CleanList(p.ExtraTools);
             p.Manual=CleanList(p.Manual);p.Categories=CleanList(p.Categories);
             p.Groups=p.Groups??new Dictionary<string,string>();p.Names=p.Names??new Dictionary<string,string>();

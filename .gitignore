@@ -11,6 +11,8 @@
 
 # Never commit local catalogs, profiles or recovery data
 preferences*.json*
+todos.json*
+weather-cache*.json*
 library.json*
 desktop-state.json*
 setup.json*

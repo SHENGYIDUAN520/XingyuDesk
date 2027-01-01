@@ -25,7 +25,7 @@ namespace Xingyu {
     // Running this entry point uses only invented records, in-memory glyphs and an isolated path.
     // It never calls Hub.Start, machine-wide discovery, startup registration or desktop controls.
     partial class Preview {
-        static readonly string target=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview");
+        static string target=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview");
         static bool render;
         static int tests;
         static void Check(bool pass,string name) {
@@ -179,6 +179,7 @@ namespace Xingyu {
         [STAThread]public static int Main(string[] args){
             try{
                 if(args.Length>=2&&args[0]=="signal-test")return SendTestCommand(args);
+                if(args.Length==1&&args[0]=="login-inspect"){InspectLogin();return 0;}
                 if(args.Contains("release-probe")){Console.WriteLine("Official latest stable tag: "+ReleaseChecker.QueryLatest());return 0;}
                 if(args.Contains("audio-probe")){
                     Files.Data=Path.Combine(target,"audio-probe-"+Guid.NewGuid().ToString("N"));
@@ -191,9 +192,29 @@ namespace Xingyu {
                     }
                 }
                 render=args.Contains("render");
+                // Leave room for atomic profile backups on legacy MAX_PATH builds.
+                // Only isolated regression data moves. Rendered previews keep their usual path.
+                if(args.Length==1&&args[0]=="test"&&target.Length>80){
+                    var shorter=Path.Combine(Path.GetTempPath(),"XingyuDesk-"+Path.GetRandomFileName());
+                    if(shorter.Length<target.Length)target=shorter;
+                }
                 if(render)Directory.CreateDirectory(target);
                 Files.Data=Path.Combine(target,"isolated-"+Guid.NewGuid().ToString("N"));
+                if(args.Length==1&&args[0]=="login-checks"){
+                    LoginChecks();Console.WriteLine("Passed "+tests+" login checks.");return 0;
+                }
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                if(args.Contains("widget-checks")||args.Contains("widget-probe")||args.Contains("widget-preview")||
+                    args.Contains("weather-live")||args.Contains("widget-coexistence")||args.Contains("widget-demo")){
+                    UI.Start();
+                    if(args.Contains("widget-checks"))WidgetChecks();
+                    else if(args.Contains("widget-probe"))WidgetProbe();
+                    else if(args.Contains("weather-live"))WeatherLive();
+                    else if(args.Contains("widget-coexistence"))WidgetCoexistence();
+                    else if(args.Contains("widget-demo"))WidgetDemo();
+                    else WidgetPreview();
+                    Console.WriteLine("Passed "+tests+" widget checks.");app.Shutdown();return 0;
+                }
                 if(args.Contains("scene-real-probe")){UI.Start();SceneRealProbe(args.Contains("stress"));app.Shutdown();return 0;} if(args.Contains("studio-preview")){UI.Start();StudioPreview();app.Shutdown();return 0;}
                 if(args.Contains("folder-preview")){UI.Start();DockFolderPreview();app.Shutdown();return 0;}
                 if(args.Contains("folder-checks")){UI.Start();GroupedDockChecks();app.Shutdown();return 0;}

@@ -353,6 +353,7 @@ namespace Xingyu {
         }
         void ResetDisplay(){
             Motion.ResetRate();
+            hub.Widgets.InvalidateLayout();
             Pause(true);software=false;
             if(hub.Dock!=null&&hub.P.Dock)hub.Dock.Reposition();
             if(hub.Island!=null)hub.Island.Reposition();
@@ -367,6 +368,7 @@ namespace Xingyu {
         }
         public void DesktopShown(){
             if(disposed||hub.Ending)return;
+            hub.Widgets.RestoreOrder();
             if(paint.Running||gpuLayers)foreach(var layer in layers)layer.PlaceOnDesktop();
             Update();
         }
@@ -399,13 +401,17 @@ namespace Xingyu {
                 var budget=PerformancePolicy.Select(p.PerformanceMode,desktop,protectedGame,desktop?ForegroundPerformance.IdleMilliseconds():0);
                 var root=Displays.DesktopRoot();
                 var screens=Screen.AllScreens;
-                var covered=p.EffectsEnabled&&!full&&!saving&&!protectedGame?Displays.MaximizedCoverage(root):new RectI[0];
+                bool widgets=hub.Widgets.Enabled;
+                var covered=(p.EffectsEnabled||widgets)&&!full&&!saving&&!protectedGame?Displays.MaximizedCoverage(root):new RectI[0];
                 var availableScreens=screens.Where(s=>!Displays.CoversWorkArea(s.WorkingArea,covered)).ToArray();
-                bool maximized=screens.Length>0&&availableScreens.Length==0;
+                bool maximized=p.EffectsEnabled&&screens.Length>0&&availableScreens.Length==0;
                 Budget=maximized?new PerformanceBudget(0,0,"最大化暂停"):budget;
                 bool qualityBudget=PerformancePolicy.FullQuality(p.PerformanceMode,desktop);
                 IslandBlocked=locked||sleeping||full||protectedGame||pid==0;
                 if(hub.Island!=null)hub.Island.SetOccluded(IslandBlocked);
+                // Static desktop cards share the environment check, never the frame clock.
+                if(widgets||hub.Widgets.HasWindows)
+                    hub.Widgets.Update(IslandBlocked||saving||root==IntPtr.Zero,desktop,screens,covered,DateTime.Now);
                 bool pause=full||saving||protectedGame;
                 if(Motion.Suspended!=pause){
                     Motion.Suspended=pause;
@@ -414,7 +420,7 @@ namespace Xingyu {
                 }
                 bool active=Allowed(p,full||protectedGame||maximized,saving,!failed&&pid!=0&&root!=IntPtr.Zero&&SystemParameters.ClientAreaAnimation);
                 // A zero-delay logon task can run before Explorer owns the desktop.
-                bool monitor=p.IslandEnabled||(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2;
+                bool monitor=widgets||p.IslandEnabled||(p.EffectsEnabled||p.AudioBars)&&p.Quality!=0&&p.MotionLevel<2;
                 var step=TimeSpan.FromMilliseconds(pid==0?600:monitor&&!sleeping&&!locked?690:8500);
                 if(check.Interval!=step)check.Interval=step;
                 if(hub.Window!=null)hub.Window.RefreshPerformanceStatus();

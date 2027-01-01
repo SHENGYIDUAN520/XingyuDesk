@@ -12,10 +12,10 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("星屿桌面")]
-[assembly: AssemblyDescription("星屿桌面 · 本机应用与游戏库")]
+[assembly: AssemblyDescription("星屿桌面 · 桌面组件、应用与游戏库（开发版）")]
 [assembly: AssemblyProduct("星屿桌面")]
-[assembly: AssemblyVersion("1.3.7.0")]
-[assembly: AssemblyFileVersion("1.3.7.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Xingyu {
@@ -76,6 +76,7 @@ namespace Xingyu {
         public int FxMask=(int)(Fx.Stars|Fx.Dock|Fx.Shine|Fx.Sky);
         public Dictionary<string,int> Strengths=new Dictionary<string,int>();
         public int Display=-1;
+        public WidgetSettings Widgets=new WidgetSettings();
         public bool Has(Fx key){return (FxMask&(int)key)!=0;}
         public int Strength(Fx key){
             int v;return Strengths!=null&&Strengths.TryGetValue(key.ToString(),out v)?Math.Max(0,Math.Min(v,100)):70;
@@ -124,7 +125,7 @@ namespace Xingyu {
         public static string Write(object o) { return Serializer().Serialize(o); }
     }
     static partial class Files {
-        public const string Brand="星屿桌面", Version="1.3.7";
+        public const string Brand="星屿桌面", Version="2.0.0";
         public static readonly string Local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         public static readonly string Desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static readonly string InstallDir=Path.Combine(Local,"Programs","XingyuDesk");

@@ -59,7 +59,8 @@ namespace Xingyu {
             Check(h.DockSlots[0].Items[0].Id==app.Id&&h.DockSlots.Count==8&&DockPopup.Active==null,
                 "dragging to the outside left edge detaches the correct child");
             h.RestoreDock(false);Pump(120);
-            Check(before.Matches(h.P)&&GetForegroundWindow()==foreground,"popup transfers undo cleanly without activating");
+            Check(before.Matches(h.P),"popup transfers undo cleanly");
+            Check(GetForegroundWindow()==foreground,"popup transfers preserve foreground");
             DockDrag.AimInTest(pin(0),pin(3),.50);
             var drag=h.DockGesture;
             Check(drag!=null&&drag.TestAction==DockDrag.Drop.After,"initial drag over an app only previews insertion");
@@ -92,9 +93,18 @@ namespace Xingyu {
         static bool SameProfile(string before,Prefs p){
             var after=Json.Write(p);
             if(before==after)return true;
-            var a=Json.Read<Dictionary<string,object>>(before);
-            var b=Json.Read<Dictionary<string,object>>(after);
-            return a.Count==b.Count&&a.All(k=>b.ContainsKey(k.Key)&&Json.Write(k.Value)==Json.Write(b[k.Key]));
+            return SameJson(Json.Read<object>(before),Json.Read<object>(after));
+        }
+        // Framework reflection can enumerate fields in a different order after GC,
+        // including inside a list. Array order and every key/value still matter.
+        static bool SameJson(object left,object right){
+            var a=left as Dictionary<string,object>;var b=right as Dictionary<string,object>;
+            if(a!=null||b!=null)return a!=null&&b!=null&&a.Count==b.Count&&
+                a.All(k=>b.ContainsKey(k.Key)&&SameJson(k.Value,b[k.Key]));
+            var x=left as System.Collections.IList;var y=right as System.Collections.IList;
+            if(x!=null||y!=null)return x!=null&&y!=null&&x.Count==y.Count&&
+                Enumerable.Range(0,x.Count).All(i=>SameJson(x[i],y[i]));
+            return Object.Equals(left,right);
         }
         static void DockEditingChecks(){
             var previous=UI.Look;

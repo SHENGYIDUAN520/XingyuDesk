@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using System.Diagnostics;
+using System.Threading.Tasks;
 
 namespace Xingyu {
     // Only the desktop view's FWF_NOICONS bit is changed. No files or positions are moved.
@@ -70,20 +71,21 @@ namespace Xingyu {
         }
     }
     static class Startup {
+        public static bool Changing {get;private set;}
+        public static bool High(LoginMode mode){return mode==LoginMode.Priority||mode==LoginMode.Compatible;}
         public static bool Enabled {get{return Mode!=LoginMode.Off;}}
         public static LoginMode Mode {
             get {
-                try{if(new LoginTask().Enabled)return LoginMode.Priority;}
+                try{if(new LoginTask().State==LoginTaskState.Active)return LoginMode.Priority;}
                 catch(Exception e){Files.Log("读取优先启动",e);}
                 return LinkMode(Files.AutoLink);
             }
         }
         internal static LoginMode LinkMode(string link){
             if(!LinkEnabled(link))return LoginMode.Off;
-            try{return Arguments(link)=="--tray --priority-start"?LoginMode.Priority:LoginMode.Normal;}
+            try{return Arguments(link)=="--tray --priority-start"?LoginMode.Compatible:LoginMode.Normal;}
             catch{return LoginMode.Normal;}
         }
-        public static bool PriorityByShortcut {get{return LinkMode(Files.AutoLink)==LoginMode.Priority;}}
         static bool LinkEnabled(string link){
             if(!OurTarget(link))return false;
             try{
@@ -113,7 +115,10 @@ namespace Xingyu {
         static bool OurTarget(string path){
             try{
                 var target=Target(path);
-                return String.Equals(target,Files.Self,StringComparison.OrdinalIgnoreCase)||String.Equals(target,Files.AppExe,StringComparison.OrdinalIgnoreCase);
+                if(!String.Equals(target,Files.Self,StringComparison.OrdinalIgnoreCase)&&
+                    !String.Equals(target,Files.AppExe,StringComparison.OrdinalIgnoreCase))return false;
+                var args=Arguments(path);
+                return args==""||args=="--tray"||args=="--tray --priority-start";
             }catch{return false;}
         }
         static void Shortcut(string path,string exe,string args) {
@@ -133,40 +138,61 @@ namespace Xingyu {
                 shortcut.Save();
             }finally{Files.Release((object)shortcut);Files.Release((object)ws);}
         }
-        public static void Enable(bool on){SetMode(on&&Mode==LoginMode.Priority?LoginMode.Priority:on?LoginMode.Normal:LoginMode.Off);}
-        public static void SetMode(LoginMode mode){Configure(mode,new LoginTask(),Files.AutoLink);}
+        public static void Enable(bool on){
+            if(Changing)throw new IOException("正在切换登录启动方式，请稍后重试。");
+            // Setup and recovery never prompt for elevation or upgrade an existing shortcut.
+            if(!on||Mode==LoginMode.Off)Configure(on?LoginMode.Normal:LoginMode.Off,new LoginTask(),Files.AutoLink);
+        }
+        public static Task<bool> Select(LoginMode mode,Func<bool> confirm){
+            var task=new LoginTask();
+            return Select(mode,task,Files.AutoLink,confirm,()=>Task.Run(new Func<bool>(task.RequestApproval)));
+        }
+        internal static async Task<bool> Select(LoginMode mode,ILoginTask task,string link,Func<bool> confirm,Func<Task<bool>> approve){
+            if(Changing)throw new IOException("正在切换登录启动方式，请稍后重试。");
+            Changing=true;
+            try{
+                try{Configure(mode,task,link);return true;}
+                catch(LoginTaskRegistrationDenied){
+                    if(mode!=LoginMode.Priority||task.State!=LoginTaskState.Missing)throw;
+                }
+                // Recheck the name both sides of the explanation. The one-shot
+                // registrar independently uses create-only task registration.
+                if(!confirm())return false;
+                if(task.State!=LoginTaskState.Missing)throw new IOException("已出现同名任务。保留现有启动方式。");
+                if(!await approve())return false;
+                FinishPriority(task,link,true);
+                return true;
+            }finally{Changing=false;}
+        }
+        static void FinishPriority(ILoginTask task,string link,bool created){
+            // A successful process exit is not proof of a usable entry. Read
+            // ownership, enablement, trigger and priority back as the normal user.
+            if(task.State!=LoginTaskState.Active)throw new IOException("未能验证登录任务，已保留原启动入口。");
+            try{if(OurTarget(link))File.Delete(link);}
+            catch{if(created&&task.State==LoginTaskState.Active)task.Set(false);throw;}
+        }
         internal static void Configure(LoginMode mode,ILoginTask task,string link){
             // Verify the new launch method before removing the old one.
             if(mode==LoginMode.Priority){
-                bool active=task.Enabled;
-                try{task.Set(true);}
-                catch(LoginTaskRegistrationDenied e){
-                    if(active||task.Enabled)throw;
-                    bool existed=OurTarget(link);
-                    string old=existed?Arguments(link):"";
-                    string exe=existed?Target(link):Files.Self;
-                    try{
-                        Shortcut(link,exe,"--tray --priority-start");
-                        if(LinkMode(link)!=LoginMode.Priority)throw new IOException("请在 Windows 启动应用中允许星屿桌面，再选择优先启动。");
-                    }catch{
-                        if(existed&&OurTarget(link))Shortcut(link,exe,old);
-                        else if(!existed&&OurTarget(link))File.Delete(link);
+                var before=task.State;
+                if(before!=LoginTaskState.Active){
+                    try{task.Set(true);}
+                    catch(LoginTaskRegistrationDenied){
+                        if(before!=LoginTaskState.Missing)throw new IOException("启动任务已变更，已保留原入口。");
                         throw;
                     }
-                    Files.Log("优先启动采用当前用户快捷方式兼容模式",e);
-                    return;
                 }
-                try{if(OurTarget(link))File.Delete(link);}
-                catch{if(!active)task.Set(false);throw;}
+                FinishPriority(task,link,before==LoginTaskState.Missing);
                 return;
             }
-            if(mode==LoginMode.Normal){
+            if(mode==LoginMode.Normal||mode==LoginMode.Compatible){
                 bool existed=OurTarget(link);
+                if(!existed&&File.Exists(link))throw new IOException("该位置已有其他快捷方式，已保留原文件。");
                 string old=existed?Arguments(link):"";
                 string exe=existed?Target(link):Files.Self;
-                Shortcut(link,exe,"--tray");
                 try{
-                    if(!LinkEnabled(link))throw new IOException("请在 Windows 启动应用中允许星屿桌面，再切换到普通启动。");
+                    Shortcut(link,exe,mode==LoginMode.Compatible?"--tray --priority-start":"--tray");
+                    if(LinkMode(link)!=mode)throw new IOException("请先在 Windows 启动应用中允许星屿桌面。");
                     task.Set(false);
                 }catch{
                     if(existed&&OurTarget(link))Shortcut(link,exe,old);
@@ -175,6 +201,7 @@ namespace Xingyu {
                 }
                 return;
             }
+            if(mode!=LoginMode.Off)throw new ArgumentOutOfRangeException("mode");
             task.Set(false);
             if(OurTarget(link))File.Delete(link);
         }

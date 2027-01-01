@@ -115,6 +115,7 @@ namespace Xingyu {
         public Library Window;
         public Shelf Dock;
         public IslandWindow Island;
+        internal readonly WidgetBoard Widgets;
         public bool Demo,Ready,Ending,DesktopHidden,SetupMode;
         public string Hotkey="";
         Forms.NotifyIcon tray;
@@ -136,6 +137,7 @@ namespace Xingyu {
             P=Files.Settings();Data=demo?Files.Cached():new Snapshot();
             if(Data.Entries.Count>0)P.Update(Data);
             UI.ApplyLook(P);
+            Widgets=new WidgetBoard(this);
             if(!demo){Sync=new Refresh(this);Updates=new ReleaseChecker(this);}
         }
         public List<Entry> Visible {get{return Data.Entries.Where(x=>x.Visible(P)).ToList();}}
@@ -185,7 +187,7 @@ namespace Xingyu {
                 if(Ending)return;
                 // A manual launch can also win the logon race. Keep the chosen priority
                 // after the dock is ready, without blocking first paint on the scheduler.
-                if((priority||Startup.Mode==LoginMode.Priority)&&!LoginTask.SetProcessPriority(true))
+                if((priority||Startup.High(Startup.Mode))&&!LoginTask.SetProcessPriority(true))
                     LastWarning="Windows 未允许切换到高优先级，请检查任务计划程序";
                 ApplyClean();
                 if(Files.Warning!="")LastWarning=Files.Warning;
@@ -255,6 +257,7 @@ namespace Xingyu {
                     m.Items.Add(UI.Item(DesktopView.Hidden()?"显示原桌面图标":"隐藏桌面图标",UI.Eye,ToggleDesktop));
                     m.Items.Add(UI.Item(P.Dock?"收起启动栏":"显示启动栏",UI.Pin,ToggleDock));
                     m.Items.Add(UI.Item(P.IslandEnabled?"隐藏灵动岛":"显示灵动岛",UI.Clock,ToggleIsland));
+                    m.Items.Add(UI.Item("桌面组件",UI.GridIcon,delegate{Show("桌面组件");}));
                     m.Items.Add(UI.Item("特效中心","\uE790",delegate{Show("特效中心");}));
                     m.Items.Add(UI.Item("设置",UI.Settings,delegate{Show("设置");}));
                     m.Items.Add(UI.Item("检查更新",UI.Refresh,delegate{Show("设置");if(Updates!=null)Updates.Check(true);}));
@@ -390,11 +393,15 @@ namespace Xingyu {
             if(DockGesture!=null)DockGesture.Cancel();
             if(Window!=null)Window.ClearIndex();
             SyncIsland();
+            Widgets.Configure();
             if(Dock!=null){Dock.RefreshShelf();if(!Demo){if(P.Dock)Dock.Display();else Dock.Hide();}}
             if(Window!=null&&(Demo||Window.IsVisible))Window.Rebuild(true);
         }
         public void UpdateReleaseStatus(){if(Window!=null)Window.RefreshReleaseStatus();}
         public void OpenReleasePage(){Shell(ReleaseChecker.Home);}
+        internal void WeatherSource(string url){
+            if(url==OpenMeteo.Site||url==OpenMeteo.GeoNames||url==OpenMeteo.License)Shell(url);
+        }
         public void Notice(string text){
             if(Window!=null&&Window.IsVisible){Window.Toast(text);return;}
             if(tray!=null)try{tray.ShowBalloonTip(2200,Files.Brand,text,Forms.ToolTipIcon.Info);}catch{}
@@ -503,7 +510,7 @@ namespace Xingyu {
         public void AskGroup(Entry e) {
             if(Window==null||!Window.IsVisible)Show("首页");
             Window.Ask("新建分类","输入分类名，最多 12 个字符。","",delegate(string s){
-                if(s.Length==0||s.Length>12||new[]{"首页","全部应用","游戏库","我的收藏","最近打开","安装清单","设置","特效中心","已隐藏","启动栏","搜索","搜索结果","应用详情","添加应用","扫描目录","分类管理"}.Contains(s)) {Notice("这个分类名不可用");return;}
+                if(s.Length==0||s.Length>12||new[]{"首页","全部应用","游戏库","我的收藏","最近打开","安装清单","设置","特效中心","桌面组件","已隐藏","启动栏","搜索","搜索结果","应用详情","添加应用","扫描目录","分类管理"}.Contains(s)) {Notice("这个分类名不可用");return;}
                 if(!Cats.Contains(s)&&s!=Groups.Game)P.Categories.Add(s);
                 if(e!=null)P.Groups[e.Id]=s;
                 Changed("已保存分类「"+s+"」");
@@ -536,6 +543,7 @@ namespace Xingyu {
         class Owner:Forms.IWin32Window {public IntPtr Handle{get;private set;}public Owner(System.Windows.Window w){Handle=new WindowInteropHelper(w).Handle;}}
         public void Quit(bool restore){
             if(Demo||Ending)return;
+            if(Startup.Changing){Notice("正在切换登录启动方式，请稍后再退出");return;}
             if(!lease.Restore()){
                 Notice("无法自动恢复，请右键桌面，选择「查看」中的「显示桌面图标」");return;
             }
@@ -547,6 +555,7 @@ namespace Xingyu {
                 }
             }
             UI.CloseActiveMenu();StopLaunchCue();Save();Ending=true;
+            Widgets.Dispose();
             if(Island!=null)Island.Shutdown();
             Action finish=delegate{Application.Current.Shutdown();};
             if(Window!=null&&Window.IsVisible&&Window.WindowState!=System.Windows.WindowState.Minimized)Window.AnimateShutdown(finish);
@@ -559,6 +568,7 @@ namespace Xingyu {
             SystemParameters.StaticPropertyChanged-=AnimationPreference;
             if(Dock!=null)Dock.StopMonitoring();if(launchCue!=null)launchCue.Dispose();
             if(Air!=null)Air.Dispose();
+            Widgets.Dispose();
             if(Island!=null)Island.Shutdown();
             if(Sync!=null)Sync.Dispose();
             if(Updates!=null)Updates.Dispose();

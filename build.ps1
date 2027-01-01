@@ -1,5 +1,5 @@
 #requires -Version 5.1
-param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$MeasureSmart, [switch]$MeasureVisual, [switch]$MeasurePreview, [switch]$MeasurePreviewStress, [switch]$Studio, [switch]$Island, [switch]$Dock, [ValidateRange(0,7200)][int]$MeasureMedia=0)
+param([switch]$Test, [switch]$Preview, [switch]$MeasureEffects, [switch]$MeasureRefresh, [switch]$MeasureSmart, [switch]$MeasureVisual, [switch]$MeasurePreview, [switch]$MeasurePreviewStress, [switch]$Studio, [switch]$Island, [switch]$Dock, [switch]$Widgets, [switch]$Login, [ValidateRange(0,7200)][int]$MeasureMedia=0)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot 'src')
 try {
@@ -15,12 +15,15 @@ $src+=@('PerformancePolicy.cs','WindowsRead.cs','IslandSources.cs','IslandHardwa
 $src+=@('IslandFace.cs','IslandMedia.cs','IslandWindow.cs','IslandSeekBar.cs','IslandPalette.cs','Obsidian.cs','IllustratedArt.cs')
 $opt+=@('/resource:Art\MoonGarden.jpg,Xingyu.MoonGarden.jpg','/resource:Art\VioletWings.jpg,Xingyu.VioletWings.jpg')
 $src+=@('GpuCanvas.cs','SceneBatch.cs','SceneWorker.cs','SceneArt.cs','DockHistory.cs','DockPicker.cs')
+$src+=@('WidgetLayout.cs','Widgets.cs','WidgetWindow.cs','WidgetCenter.cs','CalendarWidget.cs')
+$src+=@('TodoStore.cs','TodoWidget.cs','WidgetDialogs.cs')
+$src+=@('WeatherData.cs','WeatherFeed.cs','WeatherArt.cs','WeatherWidget.cs','WeatherPicker.cs')
 $opt+='/resource:Scenes.hlsl,Scenes.hlsl'
 New-Item -ItemType Directory -Path '..\build' -Force | Out-Null
 & $csc @opt /target:winexe /out:..\build\XingyuDesk.exe /main:Xingyu.Bootstrap @ref @src
 if ($LASTEXITCODE -ne 0){throw 'Compilation failed.'}
 Get-Item -LiteralPath '..\build\XingyuDesk.exe' | Select-Object Name,Length
-if ($Test -or $Preview -or $Studio -or $Island -or $Dock -or $MeasurePreview -or $MeasurePreviewStress) {
+if ($Test -or $Preview -or $Studio -or $Island -or $Dock -or $Widgets -or $Login -or $MeasurePreview -or $MeasurePreviewStress) {
     $suites = @('Preview','Regression','Showcase','StartupChecks','StoreChecks','PortableChecks','EffectChecks','WatcherChecks','ShelfChecks') | ForEach-Object { "..\tests\$_.cs" }
     $suites+='..\tests\DockFolderChecks.cs'
     $suites+='..\tests\DockEditingChecks.cs'
@@ -30,9 +33,20 @@ if ($Test -or $Preview -or $Studio -or $Island -or $Dock -or $MeasurePreview -or
     $suites+='..\tests\IslandThemes.cs'
     $suites+='..\tests\StudioChecks.cs'
     $suites+='..\tests\SceneRealProbe.cs'
+    $suites+='..\tests\WidgetChecks.cs'
+    $suites+='..\tests\TodoChecks.cs'
+    $suites+='..\tests\WeatherChecks.cs'
+    $suites+='..\tests\WidgetIntegration.cs'
     & $csc @opt /target:exe /out:..\build\Preview.exe /main:Xingyu.Preview @ref @src @suites
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
-    $mode = if ($MeasurePreview -or $MeasurePreviewStress) { 'scene-real-probe' } elseif ($Preview) { 'render' } elseif ($Studio -and !$Test) { 'studio-preview' } elseif ($Island -and !$Test) { 'island-themes' } elseif ($Dock -and !$Test) { 'folder-checks' } else { 'test' }
+    $mode = if ($MeasurePreview -or $MeasurePreviewStress) { 'scene-real-probe' }
+        elseif ($Preview) { 'render' }
+        elseif ($Studio -and !$Test) { 'studio-preview' }
+        elseif ($Island -and !$Test) { 'island-themes' }
+        elseif ($Dock -and !$Test) { 'folder-checks' }
+        elseif ($Widgets -and !$Test) { 'widget-checks' }
+        elseif ($Login -and !$Test) { 'login-checks' }
+        else { 'test' }
     if ($MeasurePreviewStress) { & '..\build\Preview.exe' $mode stress } else { & '..\build\Preview.exe' $mode }
     if ($LASTEXITCODE -ne 0) { throw 'Checks failed.' }
     if ($Island -and $mode -ne 'island-themes') {

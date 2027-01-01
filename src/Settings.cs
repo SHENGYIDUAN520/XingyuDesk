@@ -156,34 +156,48 @@ namespace Xingyu {
                 SettingRow(UI.Refresh,"律动灵敏度","放大或减弱频谱反应",RangeControl("律动灵敏度",P.AudioSensitivity,50,200,v=>{P.AudioSensitivity=v;sync();QueueLook();}))));
             content.Children.Add(UI.Margin(UI.T("预览使用示例数据。默认检测 Wallpaper Engine 时只读输出电平；开启真实频谱优先后读取本机回环频谱。若壁纸声音断续，关闭此选项。不录音、不使用麦克风。",12,UI.Soft),2,12));
         }
+        internal static string LoginNote(LoginMode mode){
+            if(mode==LoginMode.Priority)return "当前用户登录时触发，无额外延迟，主程序使用高优先级";
+            if(mode==LoginMode.Compatible)return "使用启动文件夹，启动后切换高优先级，顺序由 Windows 决定";
+            return "普通启动使用启动文件夹，优先启动使用当前用户的登录任务";
+        }
+        bool ConfirmLoginRegistration(){
+            return Prompt.Confirm(this,"允许登记登录任务？",
+                "Windows 拒绝了普通注册。继续后将请求一次管理员授权，只为当前账户登记星屿桌面的登录任务。",
+                "请使用当前账户确认。登记完成后授权进程立即退出，日常启动仍使用普通权限。取消会保留原设置，也可选择「兼容启动」。",
+                "继续授权",false);
+        }
         UIElement LoginSetting(){
             LoginMode current=hub.Demo?LoginMode.Normal:Startup.Mode;
-            string[] labels={"关闭","普通启动","优先启动"};
+            string[] labels={"关闭","普通启动","优先启动","兼容启动"};
             Button pick=null;
             pick=UI.LabelBtn(UI.Down,labels[(int)current],delegate{
-                if(hub.Demo)return;
+                if(hub.Demo||Startup.Changing)return;
                 var menu=new ContextMenu();
                 foreach(LoginMode choice in Enum.GetValues(typeof(LoginMode))){
                     LoginMode mode=choice;
-                    menu.Items.Add(UI.Item(labels[(int)mode],mode==current?UI.Check:null,delegate{
+                    menu.Items.Add(UI.Item(labels[(int)mode],mode==current?UI.Check:null,async delegate{
+                        if(Startup.Changing)return;
+                        pick.IsEnabled=false;
                         try{
-                            Startup.SetMode(mode);Rebuild(true);
-                            if(!LoginTask.SetProcessPriority(mode==LoginMode.Priority))
+                            bool changed=await Startup.Select(mode,ConfirmLoginRegistration);
+                            if(hub.Ending)return;
+                            Rebuild(true);
+                            if(!changed)Toast("已取消授权，保留原设置。也可选择「兼容启动」");
+                            else if(!LoginTask.SetProcessPriority(Startup.High(mode)))
                                 Toast("已保存启动方式，当前进程优先级未能切换");
+                            else if(mode==LoginMode.Compatible)Toast("已使用启动文件夹，登录顺序由 Windows 决定");
                         }
                         catch(Exception ex){
                             Files.Log("登录时启动",ex);Rebuild(true);
                             Toast(ex is IOException?ex.Message:"启动项未能切换，请检查 Windows 任务计划程序和启动应用");
-                        }
+                        }finally{pick.IsEnabled=true;}
                     }));
                 }
                 UI.Open(menu,pick);
             });
-            string note=current==LoginMode.Priority?(Startup.PriorityByShortcut?
-                "兼容启动：登录后主程序自行切换高优先级，启动顺序由 Windows 决定":
-                "当前用户登录时立即启动，主程序保持高优先级"):
-                "普通启动使用启动文件夹；优先启动支持计划任务与兼容方式";
-            return SettingRow("\uE945","登录时启动",note,pick);
+            pick.Name="LoginModePicker";
+            return SettingRow("\uE945","登录时启动",LoginNote(current),pick);
         }
         TextBlock releaseState;
         Button releaseCheck;
@@ -405,7 +419,7 @@ namespace Xingyu {
                 SettingRow(UI.Launch,"启动应用后收起应用库","成功打开应用后自动收起窗口，保留启动栏和后台服务",hide),
                 SettingRow("\uE765","全局快捷键",P.HotKey?hub.Hotkey==""?"快捷键被其他程序占用":hub.Hotkey+"    打开或收起应用库":"已关闭",
                     Switch(P.HotKey,"切换快捷键",delegate{P.HotKey=!P.HotKey;hub.Register();hub.Changed(null);}))));
-            Section("桌面布局",null,13,6);
+            Section("桌面布局",WidgetLink(),13,6);
             content.Children.Add(GroupPanel(
                 SettingRow(UI.Desktop,"清爽模式","隐藏桌面图标，保留原壁纸、文件和快捷方式",Switch(hub.DesktopHidden,"切换桌面图标显示",delegate{
                     if(!hub.DesktopHidden&&!P.Dock){P.Dock=true;hub.Reload();}

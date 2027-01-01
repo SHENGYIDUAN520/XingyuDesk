@@ -97,7 +97,7 @@ namespace Xingyu {
                     if(p.Pins.Count!=expected.Count||!expected.SetEquals(p.Pins)||members.Count!=members.Distinct().Count()||
                         p.DockFolders.Any(f=>f.Members.Count<1||f.Members.Count>12)||layout.Root().Count>12||
                         !layout.Root().SelectMany(g=>g.Items).Select(a=>a.Id).SequenceEqual(p.Pins)||
-                        Json.Write(p.DockFolders)!=Json.Write(validated.DockFolders))
+                        !new DockState(p).Matches(validated))
                         throw new InvalidOperationException("Inconsistent dock after edit "+round);
                 }else{
                     refused++;
@@ -107,6 +107,11 @@ namespace Xingyu {
             Check(saved>100&&refused>100,"600 mixed pin, sort, folder and failed-save operations preserve all memberships");
         }
         static void DockDataChecks(){
+            var first=Json.Read<object>("[{\"Id\":\"g\",\"Members\":[\"a\",\"b\"]}]");
+            Check(SameJson(first,Json.Read<object>("[{\"Members\":[\"a\",\"b\"],\"Id\":\"g\"}]"))&&
+                !SameJson(first,Json.Read<object>("[{\"Id\":\"g\",\"Members\":[\"b\",\"a\"]}]"))&&
+                !SameJson(first,Json.Read<object>("[{\"Id\":\"h\",\"Members\":[\"a\",\"b\"]}]")),
+                "nested JSON comparisons allow field reordering while preserving identifiers and member order");
             var p=Files.Validate(Json.Read<Prefs>("{\"Schema\":3,\"Theme\":8,\"PerformanceMode\":1,\"PinsSet\":true,\"Pins\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"));
             var apps=Enumerable.Range(0,26).Select(n=>new Entry{Id=((char)('a'+n)).ToString(),Name="App "+n}).ToArray();
             DockStorageChecks(apps);DockMixChecks(apps);
@@ -133,11 +138,11 @@ namespace Xingyu {
             Check(change(x=>x.MoveInto(apps[1],second))&&layout().Owner("b").Name=="娱乐"&&layout().Owner("g").Name=="办公","transfer between folders leaves unrelated apps intact");
             string original=Json.Write(p);
             var trial=layout();
-            Check(trial.Dissolve(second)&&!trial.Apply(p,x=>false)&&Json.Write(p)==original,"unsaved folder edit leaves the running preferences unchanged");
+            Check(trial.Dissolve(second)&&!trial.Apply(p,x=>false)&&SameProfile(original,p),"unsaved folder edit leaves the running preferences unchanged");
             var copy=Files.Validate(p.Clone());
-            Check(Json.Write(copy.DockFolders)==Json.Write(p.DockFolders)&&copy.Pins.SequenceEqual(p.Pins)&&p.Theme==8&&p.PerformanceMode==1,"folders round-trip without changing performance or theme");
+            Check(new DockState(p).Matches(copy)&&copy.Theme==8&&copy.PerformanceMode==1,"folders round-trip without changing performance or theme");
             var merged=PortableSettings.Merge(p,new Prefs{Theme=9},"");
-            Check(merged.Theme==9&&Json.Write(merged.DockFolders)==Json.Write(p.DockFolders)&&merged.Pins.SequenceEqual(p.Pins),
+            Check(merged.Theme==9&&new DockState(p).Matches(merged),
                 "appearance transfer retains receiver folders and pins");
             Check(change(x=>x.Toggle(apps[6]))&&layout().ById(f)==null&&!p.Pins.Contains("g"),"last unpin removes only the empty folder");
             Check(change(x=>x.Dissolve(second))&&p.DockFolders.Count==0&&p.Pins.Count==5,"dissolve keeps every application pinned");

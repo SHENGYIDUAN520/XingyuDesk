@@ -510,7 +510,10 @@ namespace Xingyu {
             w.EndTest();h.Dispose();
         }
         static void DeltaChecks(){
-            var root=Path.Combine(target,"delta-"+Guid.NewGuid().ToString("N"));
+            // The catalog intentionally rejects games under AppData\Local\Temp.
+            // Keep these non-executable scan fixtures in the build tree even when
+            // long profile backups use a shorter temporary root.
+            var root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preview","delta-"+Path.GetRandomFileName());
             string games=Path.Combine(root,"Games"),apps=Path.Combine(root,"Apps"),steam=Path.Combine(root,"Client","steamapps");
             string outside=Path.Combine(root,"removed");
             foreach(var d in new[]{apps,games,steam,outside,Path.Combine(steam,"common","Skyrail")})Directory.CreateDirectory(d);
@@ -653,6 +656,7 @@ namespace Xingyu {
         static void More(){
             StorageChecks();PortableProfileChecks();Identities();Compatibility();CacheAndScreens();AnimationChecks();EffectChecks();Lists();StudioChecks();
             InstanceChecks();LoginChecks();ShelfChecks();GroupedDockChecks();IslandChecks();DockMotionChecks();GlobalMotionChecks();AudioChecks();ReleaseChecks();StoreChecks();WatcherChecks();DeltaChecks();
+            WidgetChecks();
         }
     }
 }
